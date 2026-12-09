@@ -318,7 +318,7 @@ document.addEventListener('touchend',e=>{if(_sx==null)return;const dx=e.changedT
 applyTheme();
 /* extra arts from TCGplayer (daily job): listings that aren't official versions, plus TCGplayer's names for official alt arts */
 let EXLAB={},EXNAME={},EXRAW=null;const VER0={};CARDS.forEach(c=>VER0[c.id]=c.ver.length);
-const EXTRAS_URL='https://raw.githubusercontent.com/lilzeemadeit/skypiedia/main/extras.json';
+const EXTRAS_URL=(location.hostname.endsWith('.github.io') && location.pathname.split('/')[1] ? 'https://raw.githubusercontent.com/'+location.hostname.slice(0,-10)+'/'+location.pathname.split('/')[1]+'/main/extras.json' : 'extras.json');
 function applyExtras(X){if(!X||!X.x)return;EXRAW=X;
   EXLAB={};EXNAME=X.lab||{};const picked=new Set(Object.values(ST.tcgpick||{}).map(Number));
   for(const cid in X.x){if(!BY[cid])continue;X.x[cid].forEach(([pid,lab])=>{EXLAB[cid+'~t'+pid]=lab})}applyArts()}

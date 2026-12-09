@@ -1,7 +1,10 @@
-import re
-d=open('/home/claude/skypiedia/src/data.js').read()
-css=open('/home/claude/skypiedia/src/style.css').read()
-js=''.join(open('/home/claude/skypiedia/src/app%s.js'%i).read()+'\n' for i in ('1','2','3','3b','4'))
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+SRC = ROOT / 'src'
+d=(SRC / 'data.js').read_text(encoding='utf-8')
+css=(SRC / 'style.css').read_text(encoding='utf-8')
+js=''.join((SRC / ('app%s.js' % i)).read_text(encoding='utf-8')+'\n' for i in ('1','2','3','3b','4'))
 import time
 STAMP=time.strftime('%b %d %H:%M UTC',time.gmtime())
 html='''<!doctype html>
@@ -26,4 +29,4 @@ html='''<!doctype html>
 <script>%s</script>
 <script>%s</script></body></html>'''%(css,STAMP,d,js)
 
-open('/home/claude/skypiedia/index.html','w').write(html);print(len(html)//1024,'KB')
+(ROOT / 'index.html').write_text(html, encoding='utf-8');print(len(html)//1024,'KB')

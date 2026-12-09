@@ -1,5 +1,13 @@
-import json,glob,re,collections
-R='/home/claude/data/punk-records/english/'
+import json,glob,re,collections,argparse
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+parser = argparse.ArgumentParser(description='Build the English card database')
+parser.add_argument('--cards-dir', type=Path, default=ROOT / 'data' / 'punk-records' / 'english')
+parser.add_argument('--legality-file', type=Path, default=ROOT / 'data' / 'SearchB18.dc.html')
+parser.add_argument('--output', type=Path, default=ROOT / 'src' / 'data.js')
+args = parser.parse_args()
+R = str(args.cards_dir) + '/'
 packs=json.load(open(R+'packs.json'))
 def plabel(pid):
     p=packs.get(pid,{}); t=p.get('title_parts',{}) or {}
@@ -40,11 +48,11 @@ for base,vs in by.items():
 out.sort(key=lambda r:r[0])
 print(len(out), sum(len(r[14]) for r in out))
 # legality
-leg=open('/home/claude/canvas/project/SearchB18.dc.html').read()
+leg=args.legality_file.read_text(encoding='utf-8')
 L=re.search(r"stillLegal: new Set\((\[.*?\])\), banned: new Set\((\[.*?\])\)",leg)
 data={'asOf':'December 3, 2026','still':json.loads(L.group(1)),'banned':json.loads(L.group(2)),'cards':out}
-open('/home/claude/app/data.js','w').write('window.DATA='+json.dumps(data,separators=(',',':'),ensure_ascii=False)+';')
-import os;print(os.path.getsize('/home/claude/app/data.js')//1024,'KB')
+args.output.write_text('window.DATA='+json.dumps(data,separators=(',',':'),ensure_ascii=False)+';', encoding='utf-8')
+print(args.output.stat().st_size//1024,'KB')
 c=collections.Counter(h for r in out for h in r[12]);print(c.most_common(14))
 # sanity vs earlier R/Y non-leader base numbers
 ry=[r for r in out if r[2]!='Leader' and set(r[3])<=set('RY') and r[3]]

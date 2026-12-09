@@ -312,7 +312,7 @@ SCREENS.leader=p=>{
 /* buy and wish lists key cards by the exact version (e.g. OP08-118_p1) or by the card number for the regular print */
 const verLabel=k=>{if(k===baseOf(k))return '';if(tcgPid(k))return (EXLAB[k]||'TCGplayer version')+' · TCGplayer';const v=VI[k];if(!v)return '';return (EXNAME[k]||(/_p\d/.test(k)?'Alt art':/_r\d/.test(k)?'Reprint':'Version'))+' · '+v[2]};
 let PRICES=null;try{PRICES=JSON.parse(localStorage.getItem('skypiedia.prices')||'null')}catch(e){}
-const PRICE_URL='https://raw.githubusercontent.com/lilzeemadeit/skypiedia/main/prices.json';
+const PRICE_URL=(location.hostname.endsWith('.github.io') && location.pathname.split('/')[1] ? 'https://raw.githubusercontent.com/'+location.hostname.slice(0,-10)+'/'+location.pathname.split('/')[1]+'/main/prices.json' : 'prices.json');
 const money=n=>n==null?'':'$'+(+n).toFixed(2);
 function priceOf(k){if(!PRICES)return null;const tp=tcgPid(k);if(tp){const c=tcgCands(k).find(x=>x[0]===tp);return {pid:tp,m:c?c[2]:null}}const p=PRICES.v&&PRICES.v[k];if(p)return {pid:p[0],m:p[1]!=null?p[1]:p[2]};
   const pk=ST.tcgpick&&ST.tcgpick[k];if(pk){const c=tcgCands(k).find(x=>x[0]===pk);return {pid:pk,m:c?c[2]:null,picked:true}}return null}

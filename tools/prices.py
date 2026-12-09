@@ -20,7 +20,7 @@ ROOT = os.path.dirname(HERE)
 def get(url):
     for attempt in range(3):
         try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'skypiedia-price-sync (github.com/lilzeemadeit/skypiedia)'})
+            req = urllib.request.Request(url, headers={'User-Agent': 'skypiedia-price-sync'})
             return json.load(urllib.request.urlopen(req, timeout=60))
         except Exception as e:
             if attempt == 2:

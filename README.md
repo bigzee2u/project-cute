@@ -16,3 +16,8 @@ One Piece Card Game deck builder, list keeper and card searcher — made for pla
 - `src/` — app source (`style.css`, `app1-4.js`) and `build.py`, which inlines them with `data.js` into `index.html`.
 - `tools/build_cards.py` — builds `data.js` from the punk-records English card data (all colors, every version).
 - Legal list: Dec 3, 2026 (official Block and banned lists). Re-check when the format changes.
+
+## Rebuilding
+- Run `python3 src/build.py` from any directory to rebuild the self-contained HTML from the checked-in sources.
+- To regenerate the card dataset, provide the English punk-records dataset and the legality source HTML: `python3 tools/build_cards.py --cards-dir /path/to/english --legality-file /path/to/legality.html`. The default output is `src/data.js`. The upstream inputs are not included in this repository.
+- The deployed GitHub Pages site derives its price and extras feed URLs from its current GitHub Pages owner and repository. Other hosts use same-directory JSON files.
