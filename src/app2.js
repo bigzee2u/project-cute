@@ -121,9 +121,19 @@ function restoreRecentSearch(id){
   setSearch({...x.query,...target,q:'',nextOp:'and',tab:'all'});return true
 }
 
+function cardCategoryHTML(){
+  const selected=S.x.ctypes;
+  const choices=[['all','All'],['Character','Characters'],['Event','Events'],['Stage','Stages'],['Leader','Leaders']];
+  return `<div class="category-filters" role="group" aria-label="Card categories">${choices.map(([v,label])=>{const on=v==='all'?selected.length===0:selected.includes(v);return `<button type="button" class="category-filter ${on?'on':''}" data-act="categoryfilter" data-v="${v}" aria-pressed="${on}">${label}</button>`}).join('')}</div>`
+}
+function toggleCardCategory(s,v){
+  if(v==='all')s.x.ctypes=[];
+  else if(CTYPES.includes(v)){const i=s.x.ctypes.indexOf(v);if(i<0)s.x.ctypes.push(v);else s.x.ctypes.splice(i,1)}
+  s.tab='all';
+}
 function searchBody(){
   const n=runSearch(previewSearch(S)).length;
-  return `${dotsHTML()}<div class="mt">${ddsHTML()}</div><div class="seg mt"><button class="${S.legal?'':'on'}" data-act="legal" data-v="0">All cards</button><button class="${S.legal?'on':''}" data-act="legal" data-v="1">Legal cards</button></div>
+  return `${dotsHTML()}${cardCategoryHTML()}<div class="mt">${ddsHTML()}</div><div class="seg mt"><button class="${S.legal?'':'on'}" data-act="legal" data-v="0">All cards</button><button class="${S.legal?'on':''}" data-act="legal" data-v="1">Legal cards</button></div>
   ${S.quick?`<div class="terms mt"><span class="term"><span>Quick search:</span><b>${esc(S.quick)}</b><button data-act="qclear" aria-label="Clear quick search">×</button></span></div>`:''}
   ${termsBox()}${recentSearchHTML()}
   <div class="hint mt" id="count">${n.toLocaleString()} cards match</div>`}
@@ -200,7 +210,7 @@ SCREENS.results=()=>{
   <div class="pad" style="margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;color:#424245"><span>${esc(readsAs({...S,groups:[]}))}${sum?' ·':''}</span>${sum}</div>
   ${S.tagTo?`<div class="mode">Tagging to <b>${esc(BY[S.tagTo].name)}</b> — tap + to tag or untag.</div>`:''}${S.addTo?`<div class="mode">Adding to <b>${esc((ST.lists.find(l=>l.id===S.addTo)||{}).name||'')}</b> — tap + to add a copy.</div>`:''}
   <div class="pad" style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px"><label class="dd" style="flex:1;max-width:210px;position:relative;margin:0;height:40px"><span style="font-size:13px;color:var(--muted)">Sort:</span> ${esc((SORTS.find(x=>x[0]===((ST.sort)||'cost'))||SORTS[0])[1])}<i>▾</i><select data-sort="1">${SORTS.map(x=>`<option value="${x[0]}" ${x[0]===((ST.sort)||'cost')?'selected':''}>${x[1]}</option>`).join('')}</select></label><div class="seg" style="width:150px"><button class="${VIEW==='grid'?'on':''}" data-act="view" data-v="grid">Cards</button><button class="${VIEW==='list'?'on':''}" data-act="view" data-v="list">List</button></div></div>
-  <div class="pad" style="margin-top:8px">${resToggles()}</div>
+  <div class="pad" style="margin-top:8px">${resToggles()}${cardCategoryHTML()}</div>
   <div id="tabs">${r.tabs}</div>
   <div class="pad" id="rows"></div><div class="more" id="more"></div><div id="hid">${hiddenInfo()}</div>`};
 function paintRows(scr,keep){

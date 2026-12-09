@@ -110,6 +110,7 @@ document.addEventListener('click',e=>{
   case 'avfx':toggleLogic(S,fxTerm(d.v));refreshSearch();break;
   case 'avnkw':toggleIn(S.x.not,kwTerm(d.v));refreshSearch();break;
   case 'avnrm':S.x.not.splice(+d.i,1);refreshSearch();break;
+  case 'categoryfilter':{toggleCardCategory(S,d.v);if($('#lqr')&&$('#lqf')){LQSHOWN=60;$('#lqf').innerHTML=lqFiltHTML();lqPaint(FSL)}else if($('#fsres'))fsResults(FSL);else if($('#rows')&&!$('#ebody')&&!$('#sbody')&&!$('#advbody'))render(true);else refreshSearch();break}
   case 'avt':{const a=S.x[d.k],i=a.indexOf(d.v);i<0?a.push(d.v):a.splice(i,1);refreshSearch();break}
   case 'avs':S.x[d.k]=d.v;refreshSearch();break;
   case 'avtype':{const txt=ADV.typed.trim();if(!txt){toast('Type a shortcut first');break}const bad=applyTyped(txt);ADV.typed=bad.join(' ');if(bad.length)toast('Didn’t understand: '+bad.join(' '));refreshSearch();break}
