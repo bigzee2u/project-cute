@@ -82,7 +82,7 @@ function logicChips(g,small=false){
 }
 function termsBox(){
   const g=normalizeLogic(S);
-  return `<div class="box"><b style="font-size:15px">Search for</b><div class="inp tf"><span>🔍</span>${logicChips(g)}${g.terms.length?`<button class="word" data-act="nextop" aria-label="Change next connector">${S.nextOp.toUpperCase()}</button>`:''}<input data-in="q" data-g="0" placeholder="${g.terms.length?'Add another term…':'Name, color, type, ability, card text…'}" autocomplete="off" autocapitalize="off" value="${esc(S.q||'')}"></div><div data-sug="0"></div><span class="hint">Matching colors belong to the same group (AND). OR starts a new group. Tap a connector to change just that one.</span></div>`
+  return `<div class="box"><div class="logic-summary"><b>Search for:</b> <span id="logicread">${esc(readsAs(previewSearch(S)))}</span></div><div class="inp tf"><span>🔍</span>${logicChips(g)}${g.terms.length?`<button class="word" data-act="nextop" aria-label="Change next connector">${S.nextOp.toUpperCase()}</button>`:''}<input data-in="q" data-g="0" placeholder="${g.terms.length?'Add another term…':'Name, color, type, ability, card text…'}" autocomplete="off" autocapitalize="off" value="${esc(S.q||'')}"></div><div data-sug="0"></div><span class="hint">Matching colors belong to the same group (AND). OR starts a new group. Tap a connector to change just that one.</span></div>`
 }
 function sugHTML(q,gi){
   if(!q.trim())return '';
@@ -124,7 +124,7 @@ function restoreRecentSearch(id){
 function searchBody(){
   const n=runSearch(previewSearch(S)).length;
   return `${dotsHTML()}<div class="mt">${ddsHTML()}</div><div class="seg mt"><button class="${S.legal?'':'on'}" data-act="legal" data-v="0">All cards</button><button class="${S.legal?'on':''}" data-act="legal" data-v="1">Legal cards</button></div>
-  ${S.quick?`<div class="terms mt"><span class="term"><span>Quick search:</span><b>${esc(S.quick)}</b><button data-act="qclear" aria-label="Clear quick search">×</button></span></div>`:''}<div class="reads logic-reads"><small>Reads as</small><b id="logicread">${esc(readsAs(previewSearch(S)))}</b></div>
+  ${S.quick?`<div class="terms mt"><span class="term"><span>Quick search:</span><b>${esc(S.quick)}</b><button data-act="qclear" aria-label="Clear quick search">×</button></span></div>`:''}
   ${termsBox()}${recentSearchHTML()}
   <div class="hint mt" id="count">${n.toLocaleString()} cards match</div>`}
 SCREENS.search=()=>`<div class="top"><button class="back" data-act="back">‹</button><h1>Search${S.addTo?' · adding':''}</h1><button class="link" data-act="adv">Advanced search ›</button></div>
