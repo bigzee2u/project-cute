@@ -650,7 +650,7 @@ function baseFilter(c,s,qp){
   if(s.power){if(c.power==null||c.power<s.power[0]||c.power>s.power[1])return false}
   if(s.counter!=='any'){if(s.counter===0?(c.counter||0)!==0:c.counter!==s.counter)return false}
   if(s.nameQ){const q=norm(s.nameQ);if(!(c.n.includes(q)||c.an.some(a=>a.includes(q))))return false}
-  if(s.addTo){const L=ST.lists.find(l=>l.id===s.addTo);if(L&&L.type==='deck'){const leader=BY[L.leader];if(c.cat==='Leader'||(leader&&![...c.col].every(k=>leader.col.includes(k))))return false}}
+  if(s.addTo){const L=ST.lists.find(l=>l.id===s.addTo);if(L&&L.type==='deck'&&c.cat==='Leader')return false}
   const x=s.x;if(x&&hasX(s)){
     if(x.ctypes.length&&!x.ctypes.includes(c.cat))return false;
     if(x.attrs.length&&!c.attrs.some(a=>x.attrs.includes(a)))return false;
