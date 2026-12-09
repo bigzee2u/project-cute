@@ -71,19 +71,61 @@ function rangeSheet(k){
   sheet(k==='cost'?'Cost':'Power',`<div style="display:flex;gap:10px;align-items:center"><span class="hint">From</span>${sel('r0',cur[0])}<span class="hint">To</span>${sel('r1',cur[1])}</div>
   <p class="hint">Same number twice means exactly that.${k==='power'?' Events and Stages have no power, so they drop out.':''}</p>
   <div class="acts2 mt"><button class="btn sec" data-act="rangeclear" data-k="${k}">Clear</button><button class="btn" data-act="rangedone" data-k="${k}">Done</button></div>`,'rng')}
+function logicChips(g,small=false){
+  let group=0;
+  return g.terms.map((t,i)=>{
+    const op=i?opAt(g,i):'',pivot=op==='or';if(pivot)group++;
+    const connector=i?(small?`<span class="word logic-connector ${pivot?'logic-or':''}" style="cursor:default">${op.toUpperCase()}</span>`:`<button class="word logic-connector ${pivot?'logic-or':''}" data-act="mode" data-i="${i}" aria-label="Change connector ${i} from ${op.toUpperCase()}">${op.toUpperCase()}</button>`):'';
+    const hue=(215+group*137.508)%360;
+    return connector+`<span class="term logic-term ${small?'sm':'tk'}" data-logic-group="${group+1}" style="--logic-hue:${hue.toFixed(2)}" title="Search group ${group+1}"><span>${esc(termLabel(t))}:</span><b>${esc(termVal(t))}</b>${small?'':`<button data-act="rm" data-i="${i}" aria-label="Remove ${esc(termVal(t))}">×</button>`}</span>`
+  }).join('')
+}
 function termsBox(){
-  return S.groups.map((g,gi)=>{
-    const tm=g.terms.map((t,i)=>(i?`<button class="word" data-act="mode" data-g="${gi}">${g.mode}</button>`:'')+`<span class="term tk"><span>${termLabel(t)}:</span><b>${esc(termVal(t))}</b><button data-act="rm" data-g="${gi}" data-i="${i}" aria-label="Remove ${esc(termVal(t))}">×</button></span>`).join('');
-    return `<div class="box"><b style="font-size:15px">${gi?'Or else search for':'Search for'}</b><div class="inp tf"><span>🔍</span>${tm}<input data-in="q" data-g="${gi}" placeholder="${g.terms.length?'Add another…':'Name, color, type, ability, card text…'}" autocomplete="off" autocapitalize="off" value="${gi===S.gi?esc(S.q):''}"></div><div data-sug="${gi}"></div>
-    ${g.terms.length>1?'<span class="hint">Tap “'+g.mode+'” to switch it to “'+(g.mode==='or'?'and':'or')+'”.</span>':''}</div>`}).join('')}
+  const g=normalizeLogic(S);
+  return `<div class="box"><b style="font-size:15px">Search for</b><div class="inp tf"><span>🔍</span>${logicChips(g)}${g.terms.length?`<button class="word" data-act="nextop" aria-label="Change next connector">${S.nextOp.toUpperCase()}</button>`:''}<input data-in="q" data-g="0" placeholder="${g.terms.length?'Add another term…':'Name, color, type, ability, card text…'}" autocomplete="off" autocapitalize="off" value="${esc(S.q||'')}"></div><div data-sug="0"></div><span class="hint">Matching colors belong to the same group (AND). OR starts a new group. Tap a connector to change just that one.</span></div>`
+}
 function sugHTML(q,gi){
-  const sg=suggest(q);if(!q.trim()||!sg.length)return'';
-  return `<div class="sug">`+sg.map(g=>`<div class="h">${g.h.toUpperCase()}</div>`+g.items.map(it=>{const t={k:it.k,v:it.v};return `<button data-act="addterm" data-g="${gi}" data-k="${it.k}" data-v="${esc(it.v)}"><span>${termLabel(t)}:</span> <b>${esc(termVal(t))}</b>${it.k==='nameinc'?'<small>In the card’s name</small>':it.k==='text'?'<small>Anywhere in the card text</small>':''}</button>`}).join('')).join('')+`</div>`}
+  if(!q.trim())return '';
+  const p=parseExpression(q);
+  if(p.error)return `<div class="hint" style="margin-top:8px">${esc(p.error)}</div>`;
+  if(p.leading&&!p.terms.length)return `<div class="sug"><button data-act="commitq">Use ${p.leading.toUpperCase()} for the next term</button></div>`;
+  if(p.terms.length>1)return `<div class="sug"><button data-act="commitq"><b>Add expression</b><small>${esc(logicText({terms:p.terms,ops:p.ops}))}</small></button></div>`;
+  const sg=suggest(p.leading?q.trim().replace(/^(and|or)\b\s*/i,''):q);
+  return `<div class="sug">${p.terms.length?`<button data-act="commitq"><b>Search: ${esc(termVal(p.terms[0]))}</b><small>${esc(termLabel(p.terms[0]))} · Enter</small></button>`:''}${sg.map(g=>`<div class="h">${g.h.toUpperCase()}</div>`+g.items.map(it=>{const t={k:it.k,v:it.v};return `<button data-act="addterm" data-op="${p.leading||''}" data-g="0" data-k="${it.k}" data-v="${esc(it.v)}"><span>${termLabel(t)}:</span> <b>${esc(termVal(t))}</b>${it.k==='nameinc'?'<small>In the card’s name</small>':it.k==='text'?'<small>Anywhere in the card text</small>':''}</button>`}).join('')).join('')}</div>`
+}
+
+/* Recent full searches are stored locally, without list or account identifiers. */
+const RECENT_KEY='skypiedia.search.recent.v1';
+function readRecentSearches(){try{const v=JSON.parse(localStorage.getItem(RECENT_KEY)||'[]');return Array.isArray(v)?v.filter(x=>x&&typeof x.id==='string'&&x.query&&typeof x.label==='string').slice(0,12):[]}catch(e){return []}}
+function writeRecentSearches(items){try{localStorage.setItem(RECENT_KEY,JSON.stringify(items.slice(0,12)))}catch(e){}}
+function searchSnapshot(s){
+  const q={};for(const k of ['colors','cost','power','counter','legal','versions','nameQ','quick','quickCosts','groups','x'])q[k]=s[k];
+  q.groups=[logicGroup(s.groups)];return JSON.parse(JSON.stringify(q))
+}
+function rememberSearch(s){
+  const q=searchSnapshot(s),g=q.groups[0],base=newS();
+  const contextColors=lockCols(s.addTo,s.tagTo),contextLegal=!(s.addTo&&['buy','wish'].includes((listById(s.addTo)||{}).type));
+  if(!g.terms.length&&!q.quick&&!q.nameQ&&!q.quickCosts.length&&JSON.stringify(q.colors)===JSON.stringify(contextColors)&&q.legal===contextLegal&&JSON.stringify(q.cost)===JSON.stringify(base.cost)&&!q.power&&q.counter===base.counter&&q.versions===base.versions&&JSON.stringify(q.x)===JSON.stringify(base.x))return;
+  const label=readsAs({...s,q:''}),key=JSON.stringify(q),all=readRecentSearches();
+  const same=all.find(x=>JSON.stringify(x.query)===key);
+  const item={id:same?same.id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,9),label,query:q};
+  writeRecentSearches([item,...all.filter(x=>JSON.stringify(x.query)!==key)])
+}
+function recentSearchHTML(){
+  const all=readRecentSearches();
+  return `<div class="recent-searches" id="recent-searches"><div class="recent-heading">Recent searches</div>${all.length?all.map(x=>`<div class="recent-row"><button class="recent-open" data-act="recentopen" data-id="${esc(x.id)}" title="${esc(x.label)}">${esc(x.label)}</button><button class="recent-remove" data-act="recentremove" data-id="${esc(x.id)}" aria-label="Delete recent search">×</button></div>`).join(''):'<div class="hint">Your recent searches will appear here.</div>'}</div>`
+}
+function restoreRecentSearch(id){
+  const x=readRecentSearches().find(x=>x.id===id);if(!x)return false;
+  const target={addTo:S.addTo,tagTo:S.tagTo};
+  setSearch({...x.query,...target,q:'',nextOp:'and',tab:'all'});return true
+}
+
 function searchBody(){
-  const n=runSearch(S).length;
+  const n=runSearch(previewSearch(S)).length;
   return `${dotsHTML()}<div class="mt">${ddsHTML()}</div><div class="seg mt"><button class="${S.legal?'':'on'}" data-act="legal" data-v="0">All cards</button><button class="${S.legal?'on':''}" data-act="legal" data-v="1">Legal cards</button></div>
-  ${S.quick?`<div class="terms mt"><span class="term"><span>Quick search:</span><b>${esc(S.quick)}</b><button data-act="qclear" aria-label="Clear quick search">×</button></span></div>`:''}${termsBox()}
-  <div class="reads"><small>Reads as</small><b>${esc(readsAs(S))}</b></div>
+  ${S.quick?`<div class="terms mt"><span class="term"><span>Quick search:</span><b>${esc(S.quick)}</b><button data-act="qclear" aria-label="Clear quick search">×</button></span></div>`:''}<div class="reads logic-reads"><small>Reads as</small><b id="logicread">${esc(readsAs(previewSearch(S)))}</b></div>
+  ${termsBox()}${recentSearchHTML()}
   <div class="hint mt" id="count">${n.toLocaleString()} cards match</div>`}
 SCREENS.search=()=>`<div class="top"><button class="back" data-act="back">‹</button><h1>Search${S.addTo?' · adding':''}</h1><button class="link" data-act="adv">Advanced search ›</button></div>
   ${addBanner()}<div class="pad mt"><div class="seg"><button data-act="openquick">Quick search</button><button class="on">Full search</button></div></div>
@@ -91,8 +133,8 @@ SCREENS.search=()=>`<div class="top"><button class="back" data-act="back">‹</b
   <div class="foot"><button class="btn" data-act="show" id="showbtn">Show ${runSearch(S).length.toLocaleString()} cards</button></div>`;
 /* ---------- Results ---------- */
 function tabsFor(){
-  const g=S.groups.filter(g=>g.terms.length);
-  if(g.length===1&&g[0].mode==='or'&&g[0].terms.length===2)return g[0].terms;return null}
+  const g=logicGroup(S.groups);
+  if(g.terms.length===2&&opAt(g,1)==='or')return g.terms;return null}
 function filterTab(list){
   const tt=tabsFor();if(!tt||S.tab==='all')return list;
   if(S.tab==='both')return list.filter(c=>tt.every(t=>termTest(t,c)));
@@ -150,7 +192,7 @@ function resultsInner(){
   return {tabs,count:CUR.length}}
 SCREENS.results=()=>{
   const r=resultsInner();
-  const sum=S.groups.filter(g=>g.terms.length).map(g=>g.terms.map(t=>`<span class="term sm"><span>${termLabel(t)}:</span><b>${esc(termVal(t))}</b></span>`).join(`<span class="word" style="cursor:default">${g.mode}</span>`)).join('<span class="hint"> or else </span>');
+  const sum=logicChips(logicGroup(S.groups),true);
   const VL=(()=>{const L=S.addTo&&listById(S.addTo);if(!L||L.archived)return '';const n=Object.values(L.cards||{}).reduce((a,b)=>a+(typeof b==='number'?b:(b&&b.need)||0),0);const w={deck:'deck',loop:'loop',buy:'buy list',wish:'wish list'}[L.type]||'list';return `<button class="btn small vlbtn" data-act="viewlist" data-id="${L.id}">← View ${w}${L.type==='deck'?` <span>${n}/50</span>`:''}</button>`})();
   const EB=`<button class="btn line small" data-act="edit">Edit search ▾</button>`;
   return `<div class="top"><button class="back" data-act="back">‹</button><h1>Results</h1>${VL||EB}</div>${VL?`<div class="pad" style="display:flex;justify-content:flex-end;margin-top:8px">${EB}</div>`:''}
@@ -164,7 +206,7 @@ SCREENS.results=()=>{
 function paintRows(scr,keep){
   const rows=$('#rows',scr);if(!rows)return;
   const box=CUR.slice(0,SHOWN);
-  rows.innerHTML=box.length?(VIEW==='grid'?`<div class="cgrid">${box.map(tileHTML2).join('')}</div>`:box.map(rowHTML).join('')):`<div class="empty">No cards match.<br>${S.groups.some(g=>g.mode==='and'&&g.terms.length>1)?'Try switching “and” to “or”.':'Try removing a filter.'}${S.legal?'<br>Legal cards only is on — try All cards.':''}</div>`;
+  rows.innerHTML=box.length?(VIEW==='grid'?`<div class="cgrid">${box.map(tileHTML2).join('')}</div>`:box.map(rowHTML).join('')):`<div class="empty">No cards match.<br>${logicGroup(S.groups).ops.includes('and')?'Try switching “and” to “or”.':'Try removing a filter.'}${S.legal?'<br>Legal cards only is on — try All cards.':''}</div>`;
   $('#more',scr).innerHTML=CUR.length>SHOWN?`<button class="btn sec" data-act="more">Show more (${(CUR.length-SHOWN).toLocaleString()} left)</button>`:`<div class="hint c">${CUR.length.toLocaleString()} ${S.versions?'versions':'cards'}</div>`}
 AFTER.results=scr=>{SHOWN=60;paintRows(scr)};
 /* ---------- Edit sheet ---------- */
@@ -202,13 +244,13 @@ const pill=(on,attrs,txt,cls)=>`<button class="av-p ${cls||''} ${on?'on':''}" ${
 const termChip=(t,rm)=>`<span class="term"><span>${esc(termLabel(t))}:</span><b>${esc(termVal(t))}</b>${rm?`<button ${rm} aria-label="Remove">×</button>`:''}</span>`;
 function advWords(){
   const g=S.groups.filter(g=>g.terms.length);
-  const chips=S.groups.map((gr,gi)=>gr.terms.map((t,i)=>(i?`<button class="word" data-act="mode" data-g="${gi}">${gr.mode}</button>`:(gi?'<span class="hint">or else</span>':''))+termChip(t,`data-act="rm" data-g="${gi}" data-i="${i}"`)).join('')).join('');
+  const chips=logicChips(normalizeLogic(S));
   return `<div class="av-sec"><h3 class="av-h">Words on the card</h3><p class="av-sub">Pick <b>where</b> to look — so “K.O.” in the <i>Trigger</i> isn’t mixed up with “K.O.” in the main effect.</p>
   <div class="av-lab">Look in</div><div class="av-row">${AWH.map(a=>pill(ADV.w===a[0],`data-act="avw" data-v="${a[0]}"`,a[1])).join('')}</div>
   <div class="av-lab">Match</div><div class="av-row">${AMT.map(a=>pill(ADV.m===a[0],`data-act="avm" data-v="${a[0]}"`,a[1])).join('')}</div>
   <div class="av-add mt"><label class="inp"><input id="avq" placeholder="e.g. K.O.   ·   draw 1 card   ·   Straw Hat" value="${esc(ADV.q)}" autocomplete="off" autocapitalize="off"></label><button class="btn" data-act="avadd" style="width:auto;padding:0 18px">Add</button></div>
   <div class="av-live" id="avlive">${advLive()}</div>
-  ${chips?`<div class="terms mt">${chips}</div>${S.groups[0].terms.length>1?'<span class="hint">Tap “'+S.groups[0].mode+'” to switch between and / or.</span>':''}`:''}</div>`}
+  ${chips?`<div class="terms mt">${chips}</div>${S.groups[0].terms.length>1?'<span class="hint">Tap a connector to change just that AND / OR.</span>':''}`:''}</div>`}
 function advLive(){
   const v=ADV.q.trim();if(!v)return'';
   const t={k:'text',v,w:ADV.w,m:ADV.m};
@@ -253,11 +295,11 @@ function range(v){
   if(m=v.match(/^(\d+)-(\d+)$/))return[+m[1],+m[2]];if(m=v.match(/^(\d+)$/))return[+m[1],+m[1]];return null}
 /* typed shortcuts -> the same state the buttons edit */
 function applyTyped(txt){
-  const toks=[...txt.matchAll(/(-?)(\w+):("([^"]*)"|[^\s]+)|(-?)"([^"]+)"|(\bor\b)|(\S+)/gi)];
-  const bad=[];let sawOr=false;
-  const put=(t,neg)=>{const arr=neg?S.x.not:S.groups[0].terms;if(!inList(arr,t))arr.push(t)};
+  const toks=[...txt.matchAll(/(-?)(\w+):("([^"]*)"|[^\s]+)|(-?)"([^"]+)"|(\b(?:and|or)\b)|(\S+)/gi)];
+  const bad=[];let pending='and';
+  const put=(t,neg)=>{if(neg){if(!inList(S.x.not,t))S.x.not.push(t)}else if(!inList(normalizeLogic(S).terms,t))appendLogic(S,t,pending);pending='and'};
   for(const m of toks){
-    if(m[7]){sawOr=true;continue}
+    if(m[7]){pending=m[7].toLowerCase();continue}
     if(m[2]){
       const key=m[2].toLowerCase(),val=(m[4]??m[3]).trim(),neg=m[1]==='-',nv=norm(val);
       const find=list=>list.find(x=>norm(x)===nv)||list.find(x=>norm(x).startsWith(nv));
@@ -277,7 +319,6 @@ function applyTyped(txt){
       if(t)put(t,neg);else bad.push(m[0])}
     else if(m[6])put({k:'text',v:m[6],w:'any',m:'phrase'});
     else if(m[8]){const w=m[8];const col=Object.entries(CNAME).find(([k,n])=>n.toLowerCase()===w.toLowerCase());if(col){put({k:'color',v:col[1]})}else put({k:'nameinc',v:w.replace(/^-/,'')},w.startsWith('-'))}}
-  if(sawOr)S.groups[0].mode='or';
   return bad}
 SCREENS.adv=()=>`<div class="top"><button class="back" data-act="back">‹</button><h1>Advanced</h1><button class="link" data-act="simple">Simple ›</button></div>
   <div class="pad" id="advbody" style="margin-top:12px">${advBody()}</div>

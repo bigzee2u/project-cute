@@ -65,7 +65,7 @@ const uid=()=>Math.random().toString(36).slice(2,9);
 const today=()=>new Date().toLocaleDateString('en-US',{month:'short',day:'numeric'});
 /* search state */
 const newX=()=>({ctypes:[],attrs:[],cmode:'any',dual:'any',trig:'any',sets:[],rars:[],not:[],ops:{}});
-const newS=()=>({colors:[],cost:[0,10],power:null,counter:'any',legal:true,versions:false,groups:[{terms:[],mode:'and'}],q:'',nameQ:'',quick:'',quickCosts:[],addTo:null,tagTo:null,tab:'all',x:newX()});
+const newS=()=>({colors:[],cost:[0,10],power:null,counter:'any',legal:true,versions:false,groups:[{terms:[],ops:[]}],q:'',gi:0,nextOp:'and',nameQ:'',quick:'',quickCosts:[],addTo:null,tagTo:null,tab:'all',x:newX()});
 const hasX=s=>{const x=s.x;return !!x&&(x.ctypes.length||x.attrs.length||x.cmode!=='any'||x.dual!=='any'||x.trig!=='any'||x.sets.length||x.rars.length||x.not.length)};
 const RARS=[['Common','C'],['Uncommon','UC'],['Rare','R'],['SuperRare','SR'],['SecretRare','SEC'],['Special','SP'],['TreasureRare','TR'],['Promo','P'],['Leader','L']];
 const SETS=[...new Set(CARDS.flatMap(c=>c.ver.map(v=>v[2])))].sort((a,b)=>{const k=x=>(/^OP-/.test(x)?0:/^EB/.test(x)?1:/^ST-/.test(x)?2:/^PRB/.test(x)?3:4)+x.replace(/\D/g,'').padStart(3,'0');return k(a)<k(b)?-1:1});
@@ -74,7 +74,7 @@ const FX=[['draw','Draws cards',/draw \d+ cards?/i],['search','Looks at the top 
 const FXBY=Object.fromEntries(FX.map(f=>[f[0],f]));
 let S=newS();
 const WL={any:'Text',eff:'Effect text',trg:'Trigger text',name:'Name',type:'Type line'};
-const termLabel=t=>t.k==='text'?(WL[t.w||'any']+({all:' has all of',anyw:' has any of'}[t.m]||' includes')):t.k==='mention'?({eff:'Effect mentions',trg:'Trigger mentions'}[t.w]||'Text mentions'):t.k==='fx'?({eff:'Effect does',trg:'Trigger does'}[t.w]||'Card does'):({name:'Name',type:'Type',has:'Has',attr:'Attribute',ctype:'Card type',color:'Color',nameinc:'Name includes'}[t.k]);
+const termLabel=t=>t.k==='text'?(WL[t.w||'any']+({all:' has all of',anyw:' has any of'}[t.m]||' includes')):t.k==='mention'?({eff:'Effect mentions',trg:'Trigger mentions'}[t.w]||'Text mentions'):t.k==='fx'?({eff:'Effect does',trg:'Trigger does'}[t.w]||'Card does'):({name:'Name',type:'Type',has:'Has',attr:'Attribute',ctype:'Card type',color:'Color',id:'Card number',nameinc:'Name includes'}[t.k]);
 const termVal=t=>(t.k==='text'||t.k==='nameinc')?'“'+t.v+'”':t.k==='mention'?'['+t.v+']':t.k==='fx'?(FXBY[t.v]||[0,t.v])[1]:t.v;
 function textHit(c,t){
   const w=t.w||'any',m=t.m||'phrase',v=t.v;
@@ -97,6 +97,7 @@ function termTest(t,c){
     case 'attr':return c.attrs.includes(v);
     case 'ctype':return c.cat===v;
     case 'color':{const k=colorCode(v);return !!k&&c.col.includes(k)}
+    case 'id':return norm(c.id).includes(q);
     case 'mention':return fields(c,t.w).some(f=>f.includes('['+v+']'));
     case 'fx':{const f=FXBY[v];return !!f&&fields(c,t.w).some(x=>f[2].test(x))}
     case 'text':return textHit(c,t);
@@ -124,9 +125,79 @@ function baseFilter(c,s,qp){
     if(x.not.length&&x.not.some(t=>termTest(t,c)))return false}
   return true}
 const verOK=(v,x)=>(!x.sets.length||x.sets.includes(v[2]))&&(!x.rars.length||x.rars.includes(v[1]));
-function groupTest(g,c){
-  if(!g.terms.length)return true;
-  return g.mode==='or'?g.terms.some(t=>termTest(t,c)):g.terms.every(t=>termTest(t,c))}
+function opAt(g,i){return (g.ops&&g.ops[i-1]||g.mode||'and')==='or'?'or':'and'}
+function logicGroup(groups){
+  const terms=[],ops=[];
+  for(const g of groups||[]){for(let i=0;i<g.terms.length;i++){if(terms.length)ops.push(i===0?'or':opAt(g,i));terms.push(g.terms[i])}}
+  return {terms,ops};
+}
+function normalizeLogic(s){s.groups=[logicGroup(s.groups)];s.gi=0;if(s.nextOp!=='or')s.nextOp='and';return s.groups[0]}
+function andBranches(g){
+  if(!g.terms.length)return [];
+  const a=[[g.terms[0]]];for(let i=1;i<g.terms.length;i++){if(opAt(g,i)==='or')a.push([]);a[a.length-1].push(g.terms[i])}return a
+}
+function groupTest(g,c){const a=andBranches(g);return !a.length||a.some(ts=>ts.every(t=>termTest(t,c)))}
+function appendLogic(s,t,op){
+  const g=normalizeLogic(s);if(g.terms.length)g.ops.push((op||s.nextOp)==='or'?'or':'and');g.terms.push(t);s.nextOp='and';s.tab='all';return g
+}
+function removeLogic(s,i){
+  const g=normalizeLogic(s),n=g.terms.length;if(i<0||i>=n)return;
+  if(i>0&&i<n-1){const merged=g.ops[i-1]==='or'||g.ops[i]==='or'?'or':'and';g.ops.splice(i-1,2,merged)}
+  else if(g.ops.length)g.ops.splice(i===0?0:i-1,1);
+  g.terms.splice(i,1);s.nextOp='and';s.tab='all'
+}
+function toggleLogic(s,t){const g=normalizeLogic(s),i=g.terms.findIndex(x=>[x.k,x.v,x.w||'',x.m||''].join('|')===[t.k,t.v,t.w||'',t.m||''].join('|'));if(i>=0)removeLogic(s,i);else appendLogic(s,t)}
+function logicText(g){const a=andBranches(g);return a.map(ts=>{const r=ts.map(t=>termLabel(t)+': '+termVal(t)).join(' AND ');return a.length>1&&ts.length>1?'('+r+')':r}).join(' OR ')}
+function inferTerm(raw){
+  let v=raw.trim();if(!v)return null;
+  const explicit=v.match(/^(color|colour|type|has|attr|attribute|card|kind|name|text|effect|trigger|mention|id|does):\s*(.+)$/i);
+  const unquote=x=>x.replace(/^"|"$/g,'').trim();
+  const find=(list,q)=>list.find(x=>norm(x)===norm(q))||list.find(x=>norm(x).startsWith(norm(q)));
+  if(explicit){
+    const k=explicit[1].toLowerCase();v=unquote(explicit[2]);if(!v)return null;
+    if(k==='color'||k==='colour'){const c=colorCode(v);return c?{k:'color',v:CNAME[c]}:null}
+    if(k==='type'||k==='has'||k==='attr'||k==='attribute'||k==='card'||k==='kind'||k==='mention'){
+      const key={type:'type',has:'has',attr:'attr',attribute:'attr',card:'ctype',kind:'ctype',mention:'mention'}[k],list={type:TYPES,has:HAS,attr:ATTRS,ctype:CTYPES,mention:HAS}[key],val=find(list,v);return val?{k:key,v:val}:null
+    }
+    if(k==='id')return {k:'id',v};
+    if(k==='name')return {k:'nameinc',v};
+    if(k==='does'){const f=FX.find(f=>f[0]===v.toLowerCase()||norm(f[1])===norm(v));return f?{k:'fx',v:f[0]}:null}
+    return {k:'text',v,w:{text:'any',effect:'eff',trigger:'trg'}[k],m:'phrase'}
+  }
+  const quoted=v.startsWith('"')&&v.endsWith('"');v=unquote(v);
+  if(quoted)return {k:'text',v};
+  const exact=list=>list.find(x=>norm(x)===norm(v));
+  const c=COLOR_NAMES.find(x=>x.toLowerCase()===v.toLowerCase());if(c)return {k:'color',v:c};
+  const t=exact(TYPES);if(t)return {k:'type',v:t};
+  const h=exact(HAS);if(h)return {k:'has',v:h};
+  const ct=exact(CTYPES);if(ct)return {k:'ctype',v:ct};
+  const at=exact(ATTRS);if(at)return {k:'attr',v:at};
+  if(/^(?:OP|ST|EB|PRB|P)[\s-]?\d+(?:-\d+)?$/i.test(v))return {k:'id',v};
+  const first=suggest(v).flatMap(g=>g.items)[0];return first||{k:'text',v};
+}
+function parseExpression(raw){
+  const txt=String(raw||'').trim();if(!txt)return {terms:[],ops:[],leading:null,error:''};
+  let rest=txt,leading=null;
+  const lead=rest.match(/^(and|or)\b\s*/i);if(lead){leading=lead[1].toLowerCase();rest=rest.slice(lead[0].length)}
+  if(!rest)return {terms:[],ops:[],leading,error:''};
+  const exact=TYPES.some(v=>v.toLowerCase()===rest.toLowerCase())||CARDS.some(c=>c.name.toLowerCase()===rest.toLowerCase());
+  const tokens=[];let buf='',quoted=false;
+  if(exact){tokens.push(rest)}else{
+    for(let i=0;i<rest.length;){
+      const ch=rest[i];if(ch==='"'&&(i===0||rest[i-1]!=='\\')){quoted=!quoted;buf+=ch;i++;continue}
+      if(!quoted&&(i===0||/\s/.test(rest[i-1]))){const m=rest.slice(i).match(/^(and|or|with(?:\s+(?:a|an|the))?)(?=\s|$)/i);if(m){tokens.push(buf.trim(),m[1].toLowerCase()==='or'?'or':'and');buf='';i+=m[0].length;continue}}
+      buf+=ch;i++
+    }tokens.push(buf.trim())
+  }
+  if(quoted)return {terms:[],ops:[],leading,error:'Close the quotation mark first.'};
+  const terms=[],ops=[];
+  for(let i=0;i<tokens.length;i+=2){const t=inferTerm(tokens[i]);if(!t)return {terms:[],ops:[],leading,error:'Complete each search term before AND or OR.'};if(i)ops.push(tokens[i-1]);terms.push(t)}
+  return {terms,ops,leading,error:''}
+}
+function addExpression(s,parsed){if(parsed.error)return false;const g=normalizeLogic(s);if(!parsed.terms.length){if(parsed.leading)s.nextOp=parsed.leading;s.q='';return true}
+  parsed.terms.forEach((t,i)=>appendLogic(s,t,i?parsed.ops[i-1]:(parsed.leading||s.nextOp)));s.q='';return true}
+function previewSearch(s){if(!s.q||!s.q.trim())return s;const p=parseExpression(s.q);if(p.error||!p.terms.length)return s;const x={...s,groups:[logicGroup(s.groups)]};addExpression(x,p);return x}
+
 const CORD={R:0,Y:1,G:2,B:3,P:4,K:5};
 const SORTS=[['cost','Cost'],['colorcost','Color'],['powerup','Power, low to high'],['powerdn','Power, high to low']];
 function sortCards(list){
@@ -139,11 +210,11 @@ function sortCards(list){
   const cmp={colorcost:[cc,co],cost:[co,cc],powerup:[pw(1),cc,co],powerdn:[pw(-1),cc,co]}[mode]||[cc,co];
   return list.slice().sort((a,b)=>{for(const f of cmp){const d=f(a,b);if(d)return d}return nm(a,b)})}
 function runSearch(s){
-  const used=s.groups.filter(g=>g.terms.length),qp=s.quick?quickParts(s.quick):null;
+  const used=s.groups.filter(g=>g.terms.length).map(g=>andBranches(g)),qp=s.quick?quickParts(s.quick):null;
   const out=[];
   for(const c of CARDS){
     if(!baseFilter(c,s,qp))continue;
-    if(used.length&&!used.some(g=>groupTest(g,c)))continue;
+    if(used.length&&!used.some(a=>a.some(ts=>ts.every(t=>termTest(t,c)))))continue;
     out.push(c)}
   return sortCards(out)}
 function expand(list,s){
@@ -168,9 +239,9 @@ function readsAs(s){
     if(x.trig==='yes')parts.push('has a [Trigger]');if(x.trig==='no')parts.push('no [Trigger]');
     if(x.sets.length)parts.push('from '+x.sets.join(', '));
     if(x.rars.length)parts.push(x.rars.map(r=>(RARS.find(a=>a[0]===r)||[0,r])[1]).join('/')+' printings')}
-  const g=s.groups.filter(g=>g.terms.length).map(g=>g.terms.map(t=>termLabel(t)+': '+termVal(t)).join(' '+g.mode+' '));
+  const g=logicGroup(s.groups);
   let r=parts.join(', ');
-  if(g.length)r+=' where '+g.join(', or else ');
+  if(g.terms.length)r+=' where '+logicText(g);
   if(x&&x.not.length)r+=' — leaving out '+x.not.map(t=>termLabel(t).toLowerCase()+' '+termVal(t)).join(', ');
   return r}
 /* suggestions */
