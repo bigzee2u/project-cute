@@ -556,6 +556,39 @@ const IMG_BASE='https://ebsgqefxokkgihfjrvvh.supabase.co/functions/v1/card-img?i
 const img=v=>{const p=tcgPid(v);return p?`https://tcgplayer-cdn.tcgplayer.com/product/${p}_200w.jpg`:IMG_BASE+encodeURIComponent(String(v).split('@')[0])};
 const tcg=c=>'https://www.tcgplayer.com/search/one-piece-card-game/product?q='+encodeURIComponent(c.name+' '+c.id)+'&view=grid';
 const colorNames=c=>c.col.split('').map(x=>CNAME[x]).join(' · ');
+const COLOR_NAMES=Object.values(CNAME);
+const colorCode=v=>Object.keys(CNAME).find(k=>CNAME[k].toLowerCase()===String(v).trim().toLowerCase()||k===String(v).trim().toUpperCase());
+function quickParts(raw){
+  const q=String(raw||'').trim(),colors=[];
+  if(!q)return {colors,text:'',scope:'any',anyColor:false};
+  const explicit=q.match(/^(name|text|effect|trigger|type|has|id):\s*(.+)$/i);
+  if(explicit)return {colors,text:explicit[2].replace(/^"|"$/g,''),scope:explicit[1].toLowerCase(),anyColor:false};
+  const exact=COLOR_NAMES.find(n=>n.toLowerCase()===q.toLowerCase());
+  if(exact)return {colors:[colorCode(exact)],text:'',scope:'any',anyColor:false};
+  const named=TYPES.some(t=>norm(t)===norm(q))||CARDS.some(c=>c.n===norm(q));
+  if(named)return {colors,text:q,scope:'any',anyColor:false};
+  const anyColor=/\bor\b/i.test(q);
+  let rest=q.replace(/\bcolou?r\s*:\s*(red|blue|green|purple|yellow|black|[RBGPYK])\b/gi,(_,v)=>{const k=colorCode(v);if(k)colors.push(k);return ' '});
+  rest=rest.replace(/\b(red|blue|green|purple|yellow|black)\b/gi,(_,v)=>{colors.push(colorCode(v));return ' '});
+  if(colors.length)rest=rest.replace(/\b(?:and|or)\b/gi,' ').replace(/[,+/]+/g,' ');
+  return {colors:[...new Set(colors)],text:rest.trim().replace(/\s+/g,' '),scope:'any',anyColor};
+}
+function quickTextHit(c,q,scope='any'){
+  const n=norm(q),p=pn(q);if(!n)return true;
+  const name=c.n.includes(n)||c.an.some(a=>a.includes(n));
+  const id=norm(c.id).includes(n);
+  const type=c.types.some(t=>norm(t).includes(n));
+  const has=c.has.some(h=>norm(h)===n);
+  if(scope==='name')return name;if(scope==='id')return id;if(scope==='type')return type;
+  if(scope==='has')return has;if(scope==='effect')return c.pe.includes(p);if(scope==='trigger')return c.pt.includes(p);
+  if(scope==='text')return c.pe.includes(p)||c.pt.includes(p);
+  if(HAS.some(h=>norm(h)===n))return has;
+  return name||id||type||has||c.pe.includes(p)||c.pt.includes(p);
+}
+function quickMatch(c,p){
+  if(p.colors.length&&!(p.anyColor?p.colors.some(k=>c.col.includes(k)):p.colors.every(k=>c.col.includes(k))))return false;
+  return quickTextHit(c,p.text,p.scope);
+}
 /* catalog for suggestions */
 const TYPES=[...new Set(CARDS.flatMap(c=>c.types))].sort();
 const ATTRS=[...new Set(CARDS.flatMap(c=>c.attrs))].sort();
@@ -570,7 +603,7 @@ const uid=()=>Math.random().toString(36).slice(2,9);
 const today=()=>new Date().toLocaleDateString('en-US',{month:'short',day:'numeric'});
 /* search state */
 const newX=()=>({ctypes:[],attrs:[],cmode:'any',dual:'any',trig:'any',sets:[],rars:[],not:[],ops:{}});
-const newS=()=>({colors:[],cost:[0,10],power:null,counter:'any',legal:true,versions:false,groups:[{terms:[],mode:'and'}],q:'',nameQ:'',addTo:null,tab:'all',x:newX()});
+const newS=()=>({colors:[],cost:[0,10],power:null,counter:'any',legal:true,versions:false,groups:[{terms:[],mode:'and'}],q:'',nameQ:'',quick:'',quickCosts:[],addTo:null,tagTo:null,tab:'all',x:newX()});
 const hasX=s=>{const x=s.x;return !!x&&(x.ctypes.length||x.attrs.length||x.cmode!=='any'||x.dual!=='any'||x.trig!=='any'||x.sets.length||x.rars.length||x.not.length)};
 const RARS=[['Common','C'],['Uncommon','UC'],['Rare','R'],['SuperRare','SR'],['SecretRare','SEC'],['Special','SP'],['TreasureRare','TR'],['Promo','P'],['Leader','L']];
 const SETS=[...new Set(CARDS.flatMap(c=>c.ver.map(v=>v[2])))].sort((a,b)=>{const k=x=>(/^OP-/.test(x)?0:/^EB/.test(x)?1:/^ST-/.test(x)?2:/^PRB/.test(x)?3:4)+x.replace(/\D/g,'').padStart(3,'0');return k(a)<k(b)?-1:1});
@@ -579,7 +612,7 @@ const FX=[['draw','Draws cards',/draw \d+ cards?/i],['search','Looks at the top 
 const FXBY=Object.fromEntries(FX.map(f=>[f[0],f]));
 let S=newS();
 const WL={any:'Text',eff:'Effect text',trg:'Trigger text',name:'Name',type:'Type line'};
-const termLabel=t=>t.k==='text'?(WL[t.w||'any']+({all:' has all of',anyw:' has any of'}[t.m]||' includes')):t.k==='mention'?({eff:'Effect mentions',trg:'Trigger mentions'}[t.w]||'Text mentions'):t.k==='fx'?({eff:'Effect does',trg:'Trigger does'}[t.w]||'Card does'):({name:'Name',type:'Type',has:'Has',attr:'Attribute',ctype:'Card type',nameinc:'Name includes'}[t.k]);
+const termLabel=t=>t.k==='text'?(WL[t.w||'any']+({all:' has all of',anyw:' has any of'}[t.m]||' includes')):t.k==='mention'?({eff:'Effect mentions',trg:'Trigger mentions'}[t.w]||'Text mentions'):t.k==='fx'?({eff:'Effect does',trg:'Trigger does'}[t.w]||'Card does'):({name:'Name',type:'Type',has:'Has',attr:'Attribute',ctype:'Card type',color:'Color',nameinc:'Name includes'}[t.k]);
 const termVal=t=>(t.k==='text'||t.k==='nameinc')?'“'+t.v+'”':t.k==='mention'?'['+t.v+']':t.k==='fx'?(FXBY[t.v]||[0,t.v])[1]:t.v;
 function textHit(c,t){
   const w=t.w||'any',m=t.m||'phrase',v=t.v;
@@ -601,20 +634,23 @@ function termTest(t,c){
     case 'has':return c.has.includes(v);
     case 'attr':return c.attrs.includes(v);
     case 'ctype':return c.cat===v;
+    case 'color':{const k=colorCode(v);return !!k&&c.col.includes(k)}
     case 'mention':return fields(c,t.w).some(f=>f.includes('['+v+']'));
     case 'fx':{const f=FXBY[v];return !!f&&fields(c,t.w).some(x=>f[2].test(x))}
     case 'text':return textHit(c,t);
     case 'nameinc':return c.n.includes(q)||c.an.some(a=>a.includes(q));
     case 'neg':return !termTest(t.of,c);
   }return false}
-function baseFilter(c,s){
+function baseFilter(c,s,qp){
+  if(s.quick&& !quickMatch(c,qp||quickParts(s.quick)))return false;
+  if(s.quickCosts&&s.quickCosts.length&&(c.cost==null||!s.quickCosts.includes(Math.min(10,c.cost))))return false;
   if(s.colors.length&&!c.col.split('').some(x=>s.colors.includes(x)))return false;
   if(s.legal&&!legal(c))return false;
   if(s.cost[0]>0||s.cost[1]<10){if(c.cost==null||c.cost<s.cost[0]||c.cost>s.cost[1])return false}
   if(s.power){if(c.power==null||c.power<s.power[0]||c.power>s.power[1])return false}
   if(s.counter!=='any'){if(s.counter===0?(c.counter||0)!==0:c.counter!==s.counter)return false}
   if(s.nameQ){const q=norm(s.nameQ);if(!(c.n.includes(q)||c.an.some(a=>a.includes(q))))return false}
-  if(s.addTo){const L=ST.lists.find(l=>l.id===s.addTo);if(L&&L.type==='deck'&&c.cat==='Leader')return false}
+  if(s.addTo){const L=ST.lists.find(l=>l.id===s.addTo);if(L&&L.type==='deck'){const leader=BY[L.leader];if(c.cat==='Leader'||(leader&&![...c.col].every(k=>leader.col.includes(k))))return false}}
   const x=s.x;if(x&&hasX(s)){
     if(x.ctypes.length&&!x.ctypes.includes(c.cat))return false;
     if(x.attrs.length&&!c.attrs.some(a=>x.attrs.includes(a)))return false;
@@ -641,10 +677,10 @@ function sortCards(list){
   const cmp={colorcost:[cc,co],cost:[co,cc],powerup:[pw(1),cc,co],powerdn:[pw(-1),cc,co]}[mode]||[cc,co];
   return list.slice().sort((a,b)=>{for(const f of cmp){const d=f(a,b);if(d)return d}return nm(a,b)})}
 function runSearch(s){
-  const used=s.groups.filter(g=>g.terms.length);
+  const used=s.groups.filter(g=>g.terms.length),qp=s.quick?quickParts(s.quick):null;
   const out=[];
   for(const c of CARDS){
-    if(!baseFilter(c,s))continue;
+    if(!baseFilter(c,s,qp))continue;
     if(used.length&&!used.some(g=>groupTest(g,c)))continue;
     out.push(c)}
   return sortCards(out)}
@@ -656,6 +692,8 @@ function expand(list,s){
 function readsAs(s){
   const parts=[];
   if(s.colors.length)parts.push(s.colors.map(x=>CNAME[x]).join(' or '));
+  if(s.quick)parts.push('quick search: “'+s.quick+'”');
+  if(s.quickCosts&&s.quickCosts.length)parts.push('cost '+s.quickCosts.slice().sort((a,b)=>a-b).join(' or '));
   parts.push(s.legal?'Legal cards':'All cards');
   if(s.cost[0]>0||s.cost[1]<10)parts.push('cost '+(s.cost[0]===s.cost[1]?s.cost[0]:s.cost[0]+'–'+s.cost[1]));
   if(s.power)parts.push('power '+(s.power[0]===s.power[1]?s.power[0]:s.power[0]+'–'+s.power[1]));
@@ -680,6 +718,10 @@ function suggest(q){
   const m=(l,nl)=>{const lw=l.toLowerCase().split(/[\s:.]+/);if(w.every(x=>lw.some(y=>y.startsWith(x))))return true;
     nl=nl||norm(l);return nq.length>=3?nl.includes(nq):nl.startsWith(nq)};
   const out=[];
+  const cq=q.trim().replace(/^colou?r\s*:\s*/i,'');
+  const cm=COLOR_NAMES.filter(n=>n.toLowerCase().startsWith(cq.toLowerCase()));
+  if(cq&&cm.length)out.push({h:'Color',items:cm.map(v=>({k:'color',v}))});
+  if(/^colou?r\s*:/i.test(q))return out;
   const add=(k,list,h)=>{const it=list.filter(x=>m(x)).slice(0,3);if(it.length)out.push({h,items:it.map(v=>({k,v}))})};
   /* card names first: a name hit should outrank a type/ability hit */
   const seen=new Set(),names=[];
@@ -688,6 +730,7 @@ function suggest(q){
   add('type',TYPES,'Type');add('has',HAS,'Has');add('attr',ATTRS,'Attribute');add('ctype',CTYPES,'Card type');
   add('mention',HAS,'Text mentions');
   if(nq.length>=3){const strong=g=>g.items.some(i=>norm(i.v).includes(nq));['Attribute','Type','Has'].forEach(h=>{const i=out.findIndex(g=>g.h===h);if(i>0&&strong(out[i])){const[g]=out.splice(i,1);out.unshift(g)}})}
+  if(cm.some(n=>n.toLowerCase()===cq.toLowerCase())){const i=out.findIndex(g=>g.h==='Color');if(i>0)out.unshift(out.splice(i,1)[0])}
   out.push({h:names.length?'Search the card text':'Search the card text or name',items:names.length?[{k:'text',v:q}]:[{k:'text',v:q},{k:'nameinc',v:q}]});
   return out}
 /* nav */
@@ -706,7 +749,7 @@ function syncHist(){try{const st=history.state,d=st&&st.sky?st.d:0;
 window.addEventListener('popstate',e=>{if(HIGN>0){HIGN--;return}
   const d=e.state&&e.state.sky?e.state.d:1;
   const sh=document.querySelectorAll('.sheetbg');
-  if(sh.length&&d<stack.length){sh[sh.length-1].remove();history.pushState({sky:1,d:stack.length},'');return}
+  if(sh.length&&d<stack.length){dismissSheet(sh[sh.length-1]);history.pushState({sky:1,d:stack.length},'');return}
   if(d<stack.length){let t=null;while(stack.length>Math.max(1,d))t=stack.pop();render();if(t&&t.p&&t.p.snap)restoreSnap(t.p.snap)}
   else if(d>stack.length){try{history.replaceState({sky:1,d:stack.length},'')}catch(_){}}});
 /* tapping a tag on a card opens a new search; keep what you were doing so Back returns to the same place */
@@ -777,8 +820,8 @@ function addBanner(){
 /* ---------- Search ---------- */
 function dotsHTML(){return `<div class="dots">`+Object.keys(HEX).map(k=>`<button class="dot ${S.colors.includes(k)?'on':''}" style="--c:${HEX[k]}" data-act="color" data-k="${k}" aria-label="${CNAME[k]}">${S.colors.includes(k)?'✓':''}</button>`).join('')+`</div>`}
 function ddsHTML(){
-  const cl=(S.cost[0]>0||S.cost[1]<10),pw=!!S.power,ct=S.counter!=='any';
-  const cs=cl?'Cost '+(S.cost[0]===S.cost[1]?S.cost[0]:S.cost[0]+'–'+S.cost[1]):'Cost';
+  const cl=(S.cost[0]>0||S.cost[1]<10||(S.quickCosts||[]).length),pw=!!S.power,ct=S.counter!=='any';
+  const cs=(S.quickCosts||[]).length?'Cost '+S.quickCosts.slice().sort((a,b)=>a-b).join(', '):cl?'Cost '+(S.cost[0]===S.cost[1]?S.cost[0]:S.cost[0]+'–'+S.cost[1]):'Cost';
   const ps=pw?'Power '+(S.power[0]/1000)+'k'+(S.power[0]===S.power[1]?'':'–'+S.power[1]/1000+'k'):'Power';
   const ks=ct?'Counter '+(S.counter||'none'):'Counter';
   return `<div class="dds"><button class="dd ${cl?'on':''}" data-act="panel" data-k="cost">${cs}<i>▾</i></button><button class="dd ${pw?'on':''}" data-act="panel" data-k="power">${ps}<i>▾</i></button>
@@ -794,7 +837,7 @@ function rangeSheet(k){
 function termsBox(){
   return S.groups.map((g,gi)=>{
     const tm=g.terms.map((t,i)=>(i?`<button class="word" data-act="mode" data-g="${gi}">${g.mode}</button>`:'')+`<span class="term tk"><span>${termLabel(t)}:</span><b>${esc(termVal(t))}</b><button data-act="rm" data-g="${gi}" data-i="${i}" aria-label="Remove ${esc(termVal(t))}">×</button></span>`).join('');
-    return `<div class="box"><b style="font-size:15px">${gi?'Or else search for':'Search for'}</b><div class="inp tf"><span>🔍</span>${tm}<input data-in="q" data-g="${gi}" placeholder="${g.terms.length?'Add another…':'Name, type, ability, card text…'}" autocomplete="off" autocapitalize="off" value="${gi===S.gi?esc(S.q):''}"></div><div data-sug="${gi}"></div>
+    return `<div class="box"><b style="font-size:15px">${gi?'Or else search for':'Search for'}</b><div class="inp tf"><span>🔍</span>${tm}<input data-in="q" data-g="${gi}" placeholder="${g.terms.length?'Add another…':'Name, color, type, ability, card text…'}" autocomplete="off" autocapitalize="off" value="${gi===S.gi?esc(S.q):''}"></div><div data-sug="${gi}"></div>
     ${g.terms.length>1?'<span class="hint">Tap “'+g.mode+'” to switch it to “'+(g.mode==='or'?'and':'or')+'”.</span>':''}</div>`}).join('')}
 function sugHTML(q,gi){
   const sg=suggest(q);if(!q.trim()||!sg.length)return'';
@@ -802,11 +845,11 @@ function sugHTML(q,gi){
 function searchBody(){
   const n=runSearch(S).length;
   return `${dotsHTML()}<div class="mt">${ddsHTML()}</div><div class="seg mt"><button class="${S.legal?'':'on'}" data-act="legal" data-v="0">All cards</button><button class="${S.legal?'on':''}" data-act="legal" data-v="1">Legal cards</button></div>
-  ${termsBox()}<button class="btn line mt" data-act="addgroup" style="height:46px;font-size:15px">+ Add another type of card</button>
+  ${S.quick?`<div class="terms mt"><span class="term"><span>Quick search:</span><b>${esc(S.quick)}</b><button data-act="qclear" aria-label="Clear quick search">×</button></span></div>`:''}${termsBox()}<button class="btn line mt" data-act="addgroup" style="height:46px;font-size:15px">+ Add another type of card</button>
   <div class="reads"><small>Reads as</small><b>${esc(readsAs(S))}</b></div>
   <div class="hint mt" id="count">${n.toLocaleString()} cards match</div>`}
 SCREENS.search=()=>`<div class="top"><button class="back" data-act="back">‹</button><h1>Search${S.addTo?' · adding':''}</h1><button class="link" data-act="adv">Advanced search ›</button></div>
-  ${addBanner()}
+  ${addBanner()}<div class="pad mt"><div class="seg"><button data-act="openquick">Quick search</button><button class="on">Full search</button></div></div>
   <div class="pad" id="sbody" style="margin-top:14px">${searchBody()}</div><div class="grow"></div>
   <div class="foot"><button class="btn" data-act="show" id="showbtn">Show ${runSearch(S).length.toLocaleString()} cards</button></div>`;
 /* ---------- Results ---------- */
@@ -830,7 +873,7 @@ function rowHTML(x){
   return `<div class="row"><span class="bar" style="background:${HEX[cs]||'#999'}"></span><img referrerpolicy="no-referrer" class="thumb" loading="lazy" src="${img(x.v)}" alt="" onerror="this.style.visibility='hidden'"><div class="mid" data-act="card" data-id="${c.id}" data-v="${x.v}"><span class="nm">${esc(c.name)}</span><span class="sub">${c.id} · ${c.cat}${c.cost!=null?' · cost '+c.cost:''}${c.power?' · '+c.power:''}${x.vl?' · '+esc(x.vl):''}</span>${w?`<span class="sub" style="color:var(--accent2)">${esc(w)}</span>`:''}</div>
   <button class="plus ${nn?'n':''}" data-act="plus" data-id="${c.id}" data-v="${x.v}" aria-label="Add">${nn||'+'}</button></div>`}
 
-let VIEW='grid';
+let VIEW='list';
 const bandBg=c=>{const k=c.col.split('');return k.length>1?`linear-gradient(110deg,${HEX[k[0]]} 0 50%,${HEX[k[1]]} 50% 100%)`:(HEX[k[0]]||'#999')};
 function tileHTML2(x){
   const c=x.c;
@@ -874,7 +917,7 @@ SCREENS.results=()=>{
   const VL=(()=>{const L=S.addTo&&listById(S.addTo);if(!L||L.archived)return '';const n=Object.values(L.cards||{}).reduce((a,b)=>a+(typeof b==='number'?b:(b&&b.need)||0),0);const w={deck:'deck',loop:'loop',buy:'buy list',wish:'wish list'}[L.type]||'list';return `<button class="btn small vlbtn" data-act="viewlist" data-id="${L.id}">← View ${w}${L.type==='deck'?` <span>${n}/50</span>`:''}</button>`})();
   const EB=`<button class="btn line small" data-act="edit">Edit search ▾</button>`;
   return `<div class="top"><button class="back" data-act="back">‹</button><h1>Results</h1>${VL||EB}</div>${VL?`<div class="pad" style="display:flex;justify-content:flex-end;margin-top:8px">${EB}</div>`:''}
-  <div class="pad" style="text-align:right;margin-top:4px"><button class="link" data-act="adv">Advanced search ›</button></div>
+  <div class="pad mt"><div class="seg"><button data-act="openquick">Quick search</button><button class="on">Full search</button></div></div><div class="pad" style="text-align:right;margin-top:4px"><button class="link" data-act="adv">Advanced search ›</button></div>
   <div class="pad" style="margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;color:#424245"><span>${esc(readsAs({...S,groups:[]}))}${sum?' ·':''}</span>${sum}</div>
   ${S.tagTo?`<div class="mode">Tagging to <b>${esc(BY[S.tagTo].name)}</b> — tap + to tag or untag.</div>`:''}${S.addTo?`<div class="mode">Adding to <b>${esc((ST.lists.find(l=>l.id===S.addTo)||{}).name||'')}</b> — tap + to add a copy.</div>`:''}
   <div class="pad" style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px"><label class="dd" style="flex:1;max-width:210px;position:relative;margin:0;height:40px"><span style="font-size:13px;color:var(--muted)">Sort:</span> ${esc((SORTS.find(x=>x[0]===((ST.sort)||'cost'))||SORTS[0])[1])}<i>▾</i><select data-sort="1">${SORTS.map(x=>`<option value="${x[0]}" ${x[0]===((ST.sort)||'cost')?'selected':''}>${x[1]}</option>`).join('')}</select></label><div class="seg" style="width:150px"><button class="${VIEW==='grid'?'on':''}" data-act="view" data-v="grid">Cards</button><button class="${VIEW==='list'?'on':''}" data-act="view" data-v="list">List</button></div></div>
@@ -909,6 +952,7 @@ function numState(k){
   const o=S.x.ops[k];if(o){const q=ropt(o.op,o.a,o.b,mx);if(q[0]===r[0]&&q[1]===r[1])return o}
   if(r[0]===r[1])return{op:'eq',a:r[0]};if(r[1]>=mx)return{op:'ge',a:r[0]};if(r[0]===0)return{op:'le',a:r[1]};return{op:'bt',a:r[0],b:r[1]}}
 function setNum(k,op,a,b){
+  if(k==='cost')S.quickCosts=[];
   const mx=k==='cost'?10:13000;
   if(op==='any'){if(k==='cost')S.cost=[0,10];else S.power=null;delete S.x.ops[k];return}
   const q=ropt(op,a,b,mx);S.x.ops[k]={op,a,b};if(k==='cost')S.cost=q;else S.power=q}
@@ -963,7 +1007,7 @@ function advBody(){
   ${x.not.length?`<div class="terms mt">${x.not.map((t,i)=>termChip(t,`data-act="avnrm" data-i="${i}"`)).join('')}</div>`:''}</div>
   <div class="av-sec"><h3 class="av-h">Legality &amp; versions</h3><div class="seg"><button class="${S.legal?'':'on'}" data-act="legal" data-v="0">All cards</button><button class="${S.legal?'on':''}" data-act="legal" data-v="1">Legal cards</button></div>
   <div class="seg mt"><button class="${S.versions?'on':''}" data-act="vers" data-v="1">All versions</button><button class="${S.versions?'':'on'}" data-act="vers" data-v="0">One per card</button></div></div>
-  <details class="av-det av-sec"><summary>Type it instead</summary><p class="av-sub" style="margin-top:8px">Shortcuts: <b>type:</b>rev army · <b>has:</b>banish · <b>effect:</b>"K.O." · <b>trigger:</b>"draw" · <b>name:</b>nami · <b>does:</b>draw · <b>power:</b>&gt;=5000 · <b>cost:</b>1-3 · <b>counter:</b>2000 · <b>set:</b>op-05 · <b>rarity:</b>sr · <b>-has:</b>blocker (leave out) · colors by name</p>
+  <details class="av-det av-sec"><summary>Type it instead</summary><p class="av-sub" style="margin-top:8px">Shortcuts: <b>type:</b>rev army · <b>has:</b>banish · <b>effect:</b>"K.O." · <b>trigger:</b>"draw" · <b>name:</b>nami · <b>does:</b>draw · <b>power:</b>&gt;=5000 · <b>cost:</b>1-3 · <b>counter:</b>2000 · <b>set:</b>op-05 · <b>rarity:</b>sr · <b>-has:</b>blocker (leave out) · <b>color:</b>yellow · colors by name</p>
   <div class="av-add"><label class="inp"><input id="avtyped" placeholder='effect:"on k.o." -has:blocker power:>=5000' value="${esc(ADV.typed)}" autocomplete="off" autocapitalize="off"></label><button class="btn sec" data-act="avtype" style="width:auto;padding:0 18px">Apply</button></div></details>
   <div class="c mt"><button class="link" data-act="avclear">Clear everything</button></div>`}
 function range(v){
@@ -982,7 +1026,8 @@ function applyTyped(txt){
       const find=list=>list.find(x=>norm(x)===nv)||list.find(x=>norm(x).startsWith(nv));
       let t=null;
       if(key==='type'){const v=find(TYPES);t=v&&{k:'type',v}}
-      else if(key==='has'){const v=find(HAS);t=v&&{k:'has',v}}
+      else if(key==='color'||key==='colour'){const k=colorCode(val);t=k&&{k:'color',v:CNAME[k]}}
+       else if(key==='has'){const v=find(HAS);t=v&&{k:'has',v}}
       else if(key==='attr'||key==='attribute'){const v=find(ATTRS);t=v&&{k:'attr',v}}
       else if(key==='card'||key==='kind'){const v=find(CTYPES);t=v&&{k:'ctype',v}}
       else if(key==='text'||key==='effect'||key==='trigger'||key==='name')t={k:'text',v:val,w:{text:'any',effect:'eff',trigger:'trg',name:'name'}[key],m:'phrase'};
@@ -994,23 +1039,30 @@ function applyTyped(txt){
       else if(key==='counter'){const r=range(val);if(r&&r[0]===r[1]&&[0,1000,2000].includes(r[0])){S.counter=r[0];continue}}
       if(t)put(t,neg);else bad.push(m[0])}
     else if(m[6])put({k:'text',v:m[6],w:'any',m:'phrase'});
-    else if(m[8]){const w=m[8];const col=Object.entries(CNAME).find(([k,n])=>n.toLowerCase()===w.toLowerCase());if(col){if(!S.colors.includes(col[0]))S.colors.push(col[0])}else put({k:'nameinc',v:w.replace(/^-/,'')},w.startsWith('-'))}}
+    else if(m[8]){const w=m[8];const col=Object.entries(CNAME).find(([k,n])=>n.toLowerCase()===w.toLowerCase());if(col){put({k:'color',v:col[1]})}else put({k:'nameinc',v:w.replace(/^-/,'')},w.startsWith('-'))}}
   if(sawOr)S.groups[0].mode='or';
   return bad}
 SCREENS.adv=()=>`<div class="top"><button class="back" data-act="back">‹</button><h1>Advanced</h1><button class="link" data-act="simple">Simple ›</button></div>
   <div class="pad" id="advbody" style="margin-top:12px">${advBody()}</div>
   <div class="grow"></div><div class="foot"><button class="btn" data-act="advshow" id="showbtn">Show ${runSearch(S).length.toLocaleString()} cards</button></div>`;
-function advPaint(){const ab=$('#advbody');if(!ab)return;const ae=document.activeElement;const id=ae&&ae.id;ab.innerHTML=advBody();if(id&&/^av(q|nq|typed)$/.test(id)){const e=$('#'+id);if(e){e.focus();try{e.setSelectionRange(e.value.length,e.value.length)}catch(x){}}}}
+function advPaint(){const ab=$('#advbody',$('#lqbody')||document);if(!ab)return;const ae=document.activeElement;const id=ae&&ae.id;ab.innerHTML=advBody();if(id&&/^av(q|nq|typed)$/.test(id)){const e=$('#'+id);if(e){e.focus();try{e.setSelectionRange(e.value.length,e.value.length)}catch(x){}}}}
 
 /* Sheets, popup, lists, decks, leaders, settings, events */
+let SEARCH_SESSION=null;
+function dismissSheet(d){
+  if(!d)return;
+  const restore=d.dataset.sheet==='lq'&&SEARCH_SESSION;
+  d.remove();
+  if(restore){SEARCH_SESSION=null;S=restore.S;VIEW=restore.VIEW;PTGT=restore.PTGT;CUR=restore.CUR;SHOWN=restore.SHOWN;CURCARD=restore.CURCARD;CARDSEQ=restore.CARDSEQ;CSI=restore.CSI;FSL=null;if(['search','results','adv'].includes(stack[stack.length-1]?.name))render(true)}
+}
 function sheet(title,html,id){
   closeSheet(id);
   const d=document.createElement('div');d.className='sheetbg';d.dataset.sheet=id||'s';
   const under=document.querySelector('.sheetbg');
   d.innerHTML=`<div class="sheet" role="dialog" aria-label="${esc(title)}"><div class="grab"></div><div class="hd">${under?'<button class="sback" data-act="closesheet" aria-label="Back">‹</button>':''}<h2>${esc(title)}</h2><button class="x" data-act="closesheet" aria-label="Close">×</button></div><div class="bd">${html}</div></div>`;
-  d.addEventListener('click',e=>{if(e.target===d)d.remove()});
+  d.addEventListener('click',e=>{if(e.target===d)dismissSheet(d)});
   document.body.appendChild(d);return d}
-function closeSheet(id){document.querySelectorAll('.sheetbg'+(id?`[data-sheet="${id}"]`:'')).forEach(x=>x.remove())}
+function closeSheet(id){[...document.querySelectorAll('.sheetbg'+(id?`[data-sheet="${id}"]`:''))].reverse().forEach(dismissSheet)}
 /* ---- list helpers ---- */
 const listById=id=>ST.lists.find(l=>l.id===id);
 const maxCopies=c=>/you may have any number of this card in your deck/i.test(c.text||'')?Infinity:4;
@@ -1555,7 +1607,7 @@ AFTER.settings=scr=>{$('#nm',scr).addEventListener('input',e=>{ST.name=e.target.
 /* ---------- Loops: combos worth remembering, without making a deck ---------- */
 const loopsAll=()=>ST.lists.filter(l=>l.type==='loop'&&!l.archived).sort((a,b)=>(b.ts||0)-(a.ts||0));
 const loopsWith=id=>loopsAll().filter(l=>l.cards[id]).length;
-let LOOPCUR=null,LQALL=false;
+let LOOPCUR=null;
 function toggleLoopCard(lid,cid,force){const l=listById(lid);if(!l)return false;const has=!!l.cards[cid];const want=force===undefined?!has:force;if(want&&!has)l.cards[cid]=1;else if(!want&&has)delete l.cards[cid];l.ts=Date.now();save();LOOPCUR=lid;return want}
 SCREENS.loop=p=>{
   const l=listById(p.id);if(!l)return'<div class="top"><button class="back" data-act="back">‹</button><h1>Loop</h1></div>';
@@ -1575,10 +1627,9 @@ function loopSheetBody(cid){
   ${cur&&cur.type==='loop'?`<button class="btn line mt" data-act="loopmore" data-l="${cur.id}">＋ Add more cards to “${esc(cur.name)}”</button>`:''}`}
 function loopSheet(cid){const d=sheet('Add '+BY[cid].name+' to a loop',`<div id="lpbody">${loopSheetBody(cid)}</div>`,'loop');return d}
 function loopSheetPaint(cid){const b=$('#lpbody');if(b)b.innerHTML=loopSheetBody(cid)}
-let LQCOL=[],LQCOST=[];
-const lqOK=c=>(!LQCOL.length||[...c.col].some(k=>LQCOL.includes(k)))&&(!LQCOST.length||LQCOST.includes(Math.min(10,c.cost??-1)));
-function lqFiltHTML(){return `<div class="dots lqdots">`+Object.keys(HEX).map(k=>`<button class="dot ${LQCOL.includes(k)?'on':''}" style="--c:${HEX[k]}" data-act="lqcol" data-k="${k}" aria-label="${CNAME[k]}">${LQCOL.includes(k)?'✓':''}</button>`).join('')+`</div><div class="lqcost">`+[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<button class="${LQCOST.includes(n)?'on':''}" data-act="lqcost" data-k="${n}" aria-label="Cost ${n}${n===10?' or more':''}">${n}</button>`).join('')+`</div>`}
-let LQART=false,LQSORT='cost',LQDIR=1;
+
+function lqFiltHTML(){return `<div class="dots lqdots">`+Object.keys(HEX).map(k=>`<button class="dot ${S.colors.includes(k)?'on':''}" style="--c:${HEX[k]}" data-act="lqcol" data-k="${k}" aria-label="${CNAME[k]}">${S.colors.includes(k)?'✓':''}</button>`).join('')+`</div><div class="lqcost">`+[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<button class="${S.quickCosts.includes(n)?'on':''}" data-act="lqcost" data-k="${n}" aria-label="Cost ${n}${n===10?' or more':''}">${n}</button>`).join('')+`</div>`}
+let LQSORT='cost',LQDIR=1,LQSHOWN=60;
 const LQCO='RGBPKY',lqc=(a,b)=>(a.cost??99)-(b.cost??99),lqk=(a,b)=>LQCO.indexOf(a.col[0])-LQCO.indexOf(b.col[0])||a.col.length-b.col.length,lqn=(a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id);
 /* set release order, newest first (TCGplayer's publish order) */
 const RELORDER=['OP-18','EB-05','OP-17','ST-31','ST-32','ST-33','ST-34','ST-35','ST-36','OP-16','ST-30','OP15-EB04','EB-03','OP14-EB04','ST-29','OP-13','PRB-02','ST-22','OP-12','OP-11','ST-23','ST-24','ST-25','ST-26','ST-27','ST-28','EB-02','OP-10','ST-21','OP-09','PRB-01','ST-15','ST-16','ST-17','ST-18','ST-19','ST-20','OP-08','ST-14','OP-07','EB-01','ST-13','OP-06','ST-12','ST-11','OP-05','ST-10','OP-04','ST-08','ST-09','OP-03','ST-07','OP-02','ST-06','ST-05','OP-01','ST-01','ST-02','ST-03','ST-04'];
@@ -1588,40 +1639,53 @@ let RELR=null;function relRank(c){if(!RELR){RELR={};const bmax={};CARDS.forEach(
 const lqnum=c=>{const m=c.id.match(/-(\d+)/);return m?+m[1]:0};
 const LQSORTS={cost:['cost','Cost',(a,b)=>lqc(a,b)||lqk(a,b)||lqn(a,b)],color:['color','Color',(a,b)=>lqk(a,b)||lqc(a,b)||lqn(a,b)],name:['name','Name',(a,b)=>lqn(a,b)],newest:['newest','Newest',(a,b)=>relRank(a)-relRank(b)||lqnum(b)-lqnum(a)||lqn(a,b)]};
 const artLabel=v=>{if(tcgPid(v))return EXLAB[v]||'TCGplayer version';const vi=VI[v];if(!vi)return '';const base=baseOf(v);if(v===base||v.split('@')[0]===base)return 'Regular';return (EXNAME[v]||(/_r\d/.test(v)?'Reprint':'Alt art'))+' · '+vi[2]};
-function lqOneRow(l,c){const buyL=l.type==='buy',on=!!l.cards[c.id],bq=buyL&&l.cards[c.id]?l.cards[c.id].need:0;
-  return `<div class="lqrow"><img referrerpolicy="no-referrer" loading="lazy" src="${img(c.ver[0][0])}" alt="" onerror="this.style.visibility='hidden'"><span class="mid"><b>${esc(c.name)}</b><span class="hint">${c.id} · ${c.cat}${c.cat==='Leader'?'':' · cost '+(c.cost??'—')}</span></span><button class="av-p ${on&&!buyL?'on':''}" data-act="lqt" data-l="${l.id}" data-id="${c.id}">${buyL?(bq?'＋ ('+bq+')':'＋ Add'):on?'✓ Added':'＋ Add'}</button></div>`}
+function lqOneRow(l,c){
+  const typ=l&&l.type,entry=l&&l.cards[c.id],q=typ==='buy'?(entry&&entry.need)||0:typ==='deck'?entry||0:typ==='wish'?entry||l.cards[c.ver[0][0]]||0:typ==='loop'?entry||0:S.tagTo?(ST.tags[S.tagTo]||[]).includes(c.id):0;
+  const toggle=typ==='wish'||typ==='loop'||!!S.tagTo;
+  return `<div class="lqrow"><img referrerpolicy="no-referrer" loading="lazy" data-act="card" data-id="${c.id}" data-v="${esc(c.ver[0][0])}" src="${img(c.ver[0][0])}" alt="" onerror="this.style.visibility='hidden'"><span class="mid" data-act="card" data-id="${c.id}" data-v="${esc(c.ver[0][0])}"><b>${esc(c.name)}</b><span class="hint">${c.id} · ${colorNames(c)} · ${c.cat}${c.cat==='Leader'?'':' · cost '+(c.cost??'—')}</span></span><button class="av-p ${q?'on':''}" data-act="lqt" data-l="${l?l.id:''}" data-id="${c.id}">${q?(toggle?'✓ Added':'＋ ('+q+')'):'＋ Add'}</button></div>`}
 function lqArtsRow(l,c){const buyL=l.type==='buy',vs=c.ver.filter((v,i,a)=>a.findIndex(x=>x[0].split('@')[0]===v[0].split('@')[0])===i);
   return `<div class="lqarts"><div class="lqah"><span><b>${esc(c.name)}</b> <span class="hint">${c.id} · ${c.cat}${c.cat==='Leader'?'':' · cost '+(c.cost??'—')} · ${vs.length} art${vs.length===1?'':'s'}</span></span><button class="lqpbtn" data-act="tcgall" data-l="${l.id}" data-id="${c.id}">$ Prices</button></div>
   <div class="lqstrip">${vs.map(v=>{const k=v[0],q=buyL?(l.cards[k]?l.cards[k].need:0):l.type==='wish'?(l.cards[k]?1:0):(l.cards[c.id]&&k===c.ver[0][0]?1:0);
     return `<div class="lqa ${q?'on':''}"><button class="lqai" data-act="lqv" data-l="${l.id}" data-k="${esc(k)}" aria-label="Add ${esc(c.name)} ${esc(artLabel(k))}"><img referrerpolicy="no-referrer" loading="lazy" src="${img(k)}" alt="" onerror="this.style.visibility='hidden'"><span class="lqap">${q?(buyL?q:'✓'):'＋'}</span></button><small>${esc(artLabel(k))}</small>${(()=>{const pr=priceOf(k);return pr&&pr.m!=null?`<small class="lqpr">${money(pr.m)}</small>`:''})()}</div>`}).join('')}</div></div>`}
-let ADDTAB='quick',LQQ='',FSINIT=false,FSV='build',FSL=null;
-function loopSearch(lid,tab){LOOPCUR=lid;FSL=lid;const l=listById(lid);LQALL=l.type==='buy'||l.type==='wish';LQART=l.type==='buy'||l.type==='wish';LQCOL=[];LQCOST=[];LQQ='';FSINIT=false;FSV='build';BF.stage='builds';
-  const tabs=[['quick','Quick search'],['full','Full search']].concat(l.type==='buy'?[['decks','From decks']]:[]);
-  sheet('Add cards to “'+l.name+'”',`<div class="seg addtabs" id="addtabs">${tabs.map(t=>`<button data-act="lqtab" data-l="${lid}" data-v="${t[0]}">${t[1]}</button>`).join('')}</div><div id="lqbody"></div>`,'lq');
-  addTab(lid,tab||'quick')}
-function addTab(lid,t){ADDTAB=t;document.querySelectorAll('#addtabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===t));const B=$('#lqbody');if(!B)return;
-  if(t==='quick'){B.innerHTML=`<label class="inp plain"><span>🔍</span><input id="lqs" value="${esc(LQQ)}" placeholder="Name, card number (OP05-060) or effect…" autocomplete="off" autocapitalize="off"></label><div id="lqf">${lqFiltHTML()}</div><div class="lqctl"><div class="seg mini"><button data-act="lqleg" data-v="1" class="${LQALL?'':'on'}">Legal</button><button data-act="lqleg" data-v="0" class="${LQALL?'on':''}">All</button></div><div class="seg mini"><button data-act="lqart" data-v="0" class="${LQART?'':'on'}">1 art</button><button data-act="lqart" data-v="1" class="${LQART?'on':''}">All arts</button></div><label class="dd lqsort mini"><b id="lqsortl">${LQSORTS[LQSORT][1]}</b><i>▾</i><select data-lqsort="1" aria-label="Sort by">${Object.values(LQSORTS).map(x=>`<option value="${x[0]}" ${x[0]===LQSORT?'selected':''}>${x[1]}</option>`).join('')}</select></label><button class="lqdir mini" id="lqdir" data-act="lqdir" aria-label="${lqDirLabel()}" title="${lqDirLabel()}">${lqDirArrow()}</button></div>${PRICES?'':`<button class="link" data-act="tcgloadq" data-l="${lid}" style="margin-top:8px">Show TCGplayer prices</button>`}<div class="hint" id="lqc" style="margin:8px 2px"></div><div id="lqr"></div>`;lqPaint(lid);setTimeout(()=>{const i=$('#lqs');i&&i.focus()},60)}
-  else if(t==='full'){if(!FSINIT)fsInit(lid);FSV==='res'?fsResults(lid):fsBuilder(lid)}
-  else{B.innerHTML=BF.stage==='pick'?bfPickHTML(lid):BF.stage==='ov'?bfOvHTML(lid):bfDecksHTML(lid)}}
-/* full search, inside the same window */
-function fsInit(lid){const l=listById(lid),cs=LQCOST.slice().sort((a,b)=>a-b);FSINIT=true;FSV='build';
-  setSearch({addTo:lid,legal:l.type==='buy'||l.type==='wish'?!LQALL:true,versions:l.type==='buy'||l.type==='wish',colors:LQCOL.length?LQCOL.slice():lockCols(lid,null),cost:cs.length?[cs[0],cs[cs.length-1]]:[0,10],q:'',gi:0,groups:[{terms:LQQ.trim()?[{k:'nameinc',v:LQQ.trim()}]:[],mode:'and'}]})}
-function fsBuilder(lid){FSV='build';const B=$('#lqbody');B.innerHTML=`<div id="sbody">${searchBody()}</div><button class="btn mt" id="showbtn" data-act="fsshow" data-l="${lid}">Show ${runSearch(S).length.toLocaleString()} cards</button>`}
-function fsResults(lid){FSV='res';S.tab='all';const B=$('#lqbody');const r=resultsInner();
-  B.innerHTML=`<div class="fshead"><button class="link" data-act="fsedit" data-l="${lid}">‹ Edit search</button><span class="hint">${esc(readsAs(S))}</span></div><div style="margin:8px 0">${resToggles()}</div><div id="fsres"><div id="rows"></div><div class="more" id="more"></div></div>`;
-  SHOWN=60;paintRows($('#fsres'))}
+let ADDTAB='quick',FSV='build',FSL=null;
+function defaultSearchMode(l){return l&&l.type==='deck'?'full':'quick'}
+function searchDefaults(l,tagTo){return {addTo:l?l.id:null,tagTo:tagTo||null,legal:!(l&&(l.type==='buy'||l.type==='wish')),versions:false,colors:lockCols(l?l.id:null,tagTo)}}
+function loopSearch(lid,tab,tagTo,seed){
+  const l=lid?listById(lid):null;if(lid&&!l)return;
+  closeSheet('lq');SEARCH_SESSION={S,VIEW,PTGT,CUR,SHOWN,CURCARD,CARDSEQ,CSI};
+  FSL=lid||null;if(l)LOOPCUR=lid;
+  setSearch({...searchDefaults(l,tagTo),...(seed||{})});
+  if(!Array.isArray(S.quickCosts))S.quickCosts=[];
+  PTGT=lid||'';
+  VIEW=defaultSearchMode(l)==='full'?'grid':'list';LQSHOWN=60;FSV='build';BF.stage='builds';
+  const tabs=[['quick','Quick search'],['full','Full search']].concat(l&&l.type==='buy'?[['decks','From decks']]:[]);
+  sheet(l?'Add cards to “'+l.name+'”':tagTo?'Find cards to tag':'Search cards',`<div class="seg addtabs" id="addtabs">${tabs.map(t=>`<button data-act="lqtab" data-l="${lid||''}" data-v="${t[0]}">${t[1]}</button>`).join('')}</div><div id="lqbody"></div>`,'lq');
+  addTab(lid,tab||defaultSearchMode(l))
+}
+function addTab(lid,t){
+  ADDTAB=t;document.querySelectorAll('#addtabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===t));const B=$('#lqbody');if(!B)return;
+  const l=lid?listById(lid):null;
+  if(t==='quick'){
+    B.innerHTML=`<label class="inp plain"><span>🔍</span><input id="lqs" value="${esc(S.quick||'')}" placeholder="Name, color, card number or effect…" autocomplete="off" autocapitalize="off"></label><div id="lqf">${lqFiltHTML()}</div><div class="lqctl"><div class="seg mini"><button data-act="lqleg" data-v="1" class="${S.legal?'on':''}">Legal</button><button data-act="lqleg" data-v="0" class="${S.legal?'':'on'}">All</button></div>${l&&(l.type==='buy'||l.type==='wish'||l.type==='loop')?`<div class="seg mini"><button data-act="lqart" data-v="0" class="${S.versions?'':'on'}">1 art</button><button data-act="lqart" data-v="1" class="${S.versions?'on':''}">All arts</button></div>`:''}<label class="dd lqsort mini"><b id="lqsortl">${LQSORTS[LQSORT][1]}</b><i>▾</i><select data-lqsort="1" aria-label="Sort by">${Object.values(LQSORTS).map(x=>`<option value="${x[0]}" ${x[0]===LQSORT?'selected':''}>${x[1]}</option>`).join('')}</select></label><button class="lqdir mini" id="lqdir" data-act="lqdir" aria-label="${lqDirLabel()}" title="${lqDirLabel()}">${lqDirArrow()}</button></div>${l&&(l.type==='buy'||l.type==='wish')&&!PRICES?`<button class="link" data-act="tcgloadq" data-l="${lid}" style="margin-top:8px">Show TCGplayer prices</button>`:''}<div class="hint" id="lqsummary" style="margin:8px 2px"></div><div class="hint" id="lqc" style="margin:8px 2px"></div><div id="lqr"></div>`;
+    lqPaint(lid)
+  }else if(t==='full'){FSV==='res'?fsResults(lid):FSV==='adv'?fsAdvanced(lid):fsBuilder(lid)}
+  else if(l&&l.type==='buy'){B.innerHTML=BF.stage==='pick'?bfPickHTML(lid):BF.stage==='ov'?bfOvHTML(lid):bfDecksHTML(lid)}
+}
+function fsBuilder(lid){FSV='build';const B=$('#lqbody');if(!B)return;B.innerHTML=`<div class="c"><button class="link" data-act="fsadv">Advanced search ›</button></div><div id="sbody">${searchBody()}</div><button class="btn mt" id="showbtn" data-act="fsshow" data-l="${lid||''}">Show ${runSearch(S).length.toLocaleString()} cards</button>`}
+function fsAdvanced(lid){FSV='adv';const B=$('#lqbody');if(!B)return;B.innerHTML=`<button class="link" data-act="fsedit" data-l="${lid||''}">‹ Full search</button><div id="advbody">${advBody()}</div><button class="btn mt" id="showbtn" data-act="fsshow" data-l="${lid||''}">Show ${runSearch(S).length.toLocaleString()} cards</button>`}
+function fsResults(lid){FSV='res';const B=$('#lqbody');if(!B)return;const r=resultsInner();
+  B.innerHTML=`<div class="fshead"><button class="link" data-act="fsedit" data-l="${lid||''}">‹ Edit search</button><button class="link" data-act="fsadv">Advanced ›</button></div><div class="hint">${esc(readsAs(S))}</div><div class="seg mt"><button class="${VIEW==='grid'?'on':''}" data-act="view" data-v="grid">Cards</button><button class="${VIEW==='list'?'on':''}" data-act="view" data-v="list">List</button></div><div style="margin:8px 0">${resToggles()}</div><div id="fsres"><div id="tabs">${r.tabs}</div><div id="rows"></div><div class="more" id="more"></div></div>`;
+  SHOWN=60;paintRows($('#fsres'))
+}
 function lqPaint(lid){
-  const l=listById(lid),inp=$('#lqs');if(!l||!inp)return;const q=inp.value.trim(),nq=norm(q),pq=pn(q).trim();
-  const buyL=l.type==='buy',n=Object.keys(l.cards).length;$('#lqc').textContent=n+' card'+(n===1?'':'s')+(buyL?' on this list':' in this loop');
-  let res=[];
-  const filt=LQCOL.length||LQCOST.length;
-  if(nq||pq||filt){
-    const ql=q.toLowerCase();
-    res=CARDS.filter(c=>c.cat!=='Leader'&&(LQALL||legal(c))&&lqOK(c)&&(!(nq||pq)||c.n.includes(nq)||c.an.some(a=>a.includes(nq))||c.id.toLowerCase().includes(ql)));
-    if(res.length<15&&pq.length>2){const seen=new Set(res);res=res.concat(CARDS.filter(c=>c.cat!=='Leader'&&!seen.has(c)&&(LQALL||legal(c))&&lqOK(c)&&(c.pe+c.pt).includes(' '+pq+' ')).slice(0,30))}
-    res.sort((a,b)=>LQDIR*LQSORTS[LQSORT][2](a,b));
-    window._lqn=res.length;res=res.slice(0,60)}
-  $('#lqr').innerHTML=res.length?res.map(c=>LQART?lqArtsRow(l,c):lqOneRow(l,c)).join(''):`<div class="empty">${nq||pq?'No cards found.':'Type a name, a card number or effect text — or pick a color or cost.'}</div>`;if((window._lqn||0)>60)$('#lqr').insertAdjacentHTML('beforeend',`<div class="hint c" style="margin:10px">Showing 60 of ${window._lqn}. Type a name or pick more filters to narrow it.</div>`);window._lqn=0}
+  const l=lid?listById(lid):null,inp=$('#lqs');if(!inp||!$('#lqr'))return;
+  const results=runSearch(S).sort((a,b)=>LQDIR*LQSORTS[LQSORT][2](a,b));
+  $('#lqsummary').textContent=readsAs(S);
+  $('#lqc').textContent=results.length.toLocaleString()+' matching cards'+(l?' · '+listCount(l)+' in '+l.name:'');
+  const arts=!!(l&&S.versions&&['buy','wish','loop'].includes(l.type));
+  $('#lqr').innerHTML=results.length?results.slice(0,LQSHOWN).map(c=>arts?lqArtsRow(l,c):lqOneRow(l,c)).join(''):'<div class="empty">No cards found. Try changing your search or filters.</div>';
+  if(results.length>LQSHOWN)$('#lqr').insertAdjacentHTML('beforeend',`<button class="btn sec mt" data-act="lqmore">Show more (${(results.length-LQSHOWN).toLocaleString()} left)</button>`)
+}
 
 /* ---- accounts, sync, shared themes (Supabase: Bounty Board project, tables prefixed sky_) ---- */
 const SB_URL='https://ebsgqefxokkgihfjrvvh.supabase.co',SB_KEY='sb_publishable_NW0xhb1zRJ4DNj-zLc80xg_9AnJaZGK';
@@ -1800,14 +1864,15 @@ function signOut(){AUTH=null;saveAuth();ISADMIN=false;ST.syncedAt=null;ST.dirty=
 loadDbThemes();loadDefaultTheme();if(AUTH)syncNow(false);
 
 /* Events + init */
-function updateCount(){const n=runSearch(S).length;const c=$('#count');if(c)c.textContent=n.toLocaleString()+' cards match';const b=$('#showbtn');if(b)b.textContent='Show '+n.toLocaleString()+' cards'}
+function updateCount(){const n=runSearch(S).length,root=$('#lqbody')||document;const c=$('#count',root);if(c)c.textContent=n.toLocaleString()+' cards match';const b=$('#showbtn',root);if(b)b.textContent='Show '+n.toLocaleString()+' cards'}
 function hvSum(){return;const e=document.getElementById('hvsum');if(!e||!HD)return;const dk=listById(HD.deck);const k=deckRows(dk).reduce((a,[cid,n])=>a+Math.max(0,n-(HD.v[cid]||0)),0);e.innerHTML=k?`You’ll buy <b>${k}</b> card${k===1?'':'s'}`:'You have everything'}
 function refreshSearch(focus){
-  const sb=$('#sbody');if(sb)sb.innerHTML=searchBody();
-  const eb=$('#ebody');if(eb)eb.innerHTML=searchBody().replace(/<div class="hint mt" id="count">.*?<\/div>/,'');
-  updateCount();if($('#advbody'))advPaint();const sbn=$('#showbtn');if(sbn&&FSL)sbn.textContent='Show '+runSearch(S).length.toLocaleString()+' cards';
-  if(focus){const i=document.querySelector(`input[data-in="q"][data-g="${S.gi||0}"]`);if(i)i.focus()}}
-function repaintResults(){const scr=$('.screen',app());const r=resultsInner();$('#tabs',scr).innerHTML=r.tabs;SHOWN=60;paintRows(scr)}
+  const root=$('#lqbody')||document;
+  const sb=$('#sbody',root);if(sb)sb.innerHTML=searchBody();
+  const eb=$('#ebody',root);if(eb)eb.innerHTML=searchBody().replace(/<div class="hint mt" id="count">.*?<\/div>/,'');
+  updateCount();if($('#advbody',root))advPaint();
+  if(focus){const i=root.querySelector(`input[data-in="q"][data-g="${S.gi||0}"]`);if(i)i.focus()}}
+function repaintResults(){const scr=$('#fsres')||$('.screen',app());const r=resultsInner();$('#tabs',scr).innerHTML=r.tabs;SHOWN=60;paintRows(scr)}
 const autoBuildName=L=>{const k=ST.lists.filter(x=>x.type==='deck'&&x.leader===L).length;return BY[L].name+' build'+(k?' '+(k+1):'')};
 /* add this card to a brand-new build: name it, and pick which Leader (defaults to the one you're on) */
 function newBuildSheet(cid){
@@ -1835,12 +1900,12 @@ document.addEventListener('input',e=>{
   if(t.dataset.th==='sov'){setTheme(ST.myTheme={...cb,sov:v,id:'custom'});const pv=document.querySelector('.spv');if(pv)pv.style.setProperty('--sheetov',v);return}
   if(t.dataset.th==='dim')setTheme(ST.myTheme={...cb,dim:v,id:'custom'});else setTheme(ST.myTheme={...cb,op:v,id:'custom'});return}
   if(t.dataset.in==='hv'&&HD){const n=+t.dataset.n,v=Math.max(0,Math.min(99,parseInt(t.value)||0));if(t.value!==''&&String(v)!==t.value)t.value=v;HD.v[t.dataset.id]=v;const e2=document.querySelector(`[data-hvn="${t.dataset.id}"]`);if(e2)e2.textContent=v>=n?'✓ Enough':'Short '+(n-v);return}
-  if(t.dataset.in==='q'){S.q=t.value;S.gi=+t.dataset.g;const el=document.querySelector(`[data-sug="${S.gi}"]`);if(el)el.innerHTML=sugHTML(S.q,S.gi)}
+  if(t.dataset.in==='q'){S.q=t.value;S.gi=+t.dataset.g;const el=t.closest('.box').querySelector(`[data-sug="${S.gi}"]`);if(el)el.innerHTML=sugHTML(S.q,S.gi)}
   else if(t.dataset.in==='nameq'){S.nameQ=t.value;updateCount()}
   else if(t.id==='lq')paintLeaders(t.value);
   else if(t.id==='avq'){ADV.q=t.value;const l=$('#avlive');if(l)l.innerHTML=advLive()}
   else if(t.id==='avnq')ADV.nq=t.value;
-  else if(t.id==='lqs'){LQQ=t.value;const lid=LOOPCUR;if(lid)lqPaint(lid)}
+  else if(t.id==='lqs'){S.quick=t.value;LQSHOWN=60;lqPaint(FSL)}
   else if(t.id==='lnotes'){const l=listById(curId());if(l){l.notes=t.value;l.ts=Date.now();clearTimeout(window._lnt);window._lnt=setTimeout(save,400)}}
   else if(t.id==='avtyped')ADV.typed=t.value;
   else if(t.dataset.in==='q'){}
@@ -1848,10 +1913,10 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.ptgt){PTGT=t.value;const bd=document.querySelector('.sheetbg[data-sheet="card"] .bd');let cx={};try{cx=JSON.parse(bd.dataset.ctx||'{}')}catch(x){}
-    if(!cx.deck)S.addTo=PTGT;const l=listById(PTGT);const bar=t.closest('.addbar');
+    if(!cx.deck&&!$('#lqbody'))S.addTo=PTGT;const l=listById(PTGT);const bar=t.closest('.addbar');
     if(l&&bar){bar.querySelector('.tl').textContent='Add to';bar.querySelector('.tn').textContent=l.name;let st=bar.querySelector('.stepper');if(!st){st=document.createElement('span');st.className='stepper';bar.appendChild(st)}
       st.innerHTML=`<button data-act="tstep" data-id="${t.dataset.id}" data-d="-1" aria-label="Remove one">−</button><b id="tnum">${qtyIn(l,t.dataset.id)}</b><button data-act="tstep" data-id="${t.dataset.id}" data-d="1" aria-label="Add one">+</button>`}
-    if($('#rows')){const sc=$('.screen',app()).scrollTop;paintRows($('.screen',app()),true);$('.screen',app()).scrollTop=sc}
+    if($('#fsres'))paintRows($('#fsres'),true);else if($('#lqr'))lqPaint(FSL);else if($('#rows')){const sc=$('.screen',app()).scrollTop;paintRows($('.screen',app()),true);$('.screen',app()).scrollTop=sc}
     return}
   if(t.dataset.av){const k=t.dataset.k,st=numState(k);
     if(t.dataset.av==='nop'){const op=t.value,a=st.a??(k==='cost'?3:5000),b=st.b??(k==='cost'?6:8000);setNum(k,op,a,b)}
@@ -1860,8 +1925,8 @@ document.addEventListener('change',e=>{
     refreshSearch();return}
   if(t.id==='lpmore'){if(t.value){toggleLoopCard(t.value,t.dataset.cid,true);loopSheetPaint(t.dataset.cid);toast('Added to loop')}return}
   if(t.id==='nbl'){const n=$('#nbn');if(n&&n.value===n.dataset.auto){n.value=n.dataset.auto=autoBuildName(t.value)}return}
-  if(t.dataset.sort){ST.sort=t.value;save();render(true);return}
-  if(t.dataset.lqsort){LQSORT=t.value;LQDIR=1;const dz=$('#lqdir');if(dz){dz.textContent=lqDirArrow();dz.title=dz.ariaLabel=lqDirLabel()}const l=$('#lqsortl');if(l)l.textContent=LQSORTS[LQSORT][1];lqPaint(LOOPCUR);return}
+  if(t.dataset.sort){ST.sort=t.value;save();if($('#fsres'))fsResults(FSL);else render(true);return}
+  if(t.dataset.lqsort){LQSORT=t.value;LQDIR=1;const dz=$('#lqdir');if(dz){dz.textContent=lqDirArrow();dz.title=dz.ariaLabel=lqDirLabel()}const l=$('#lqsortl');if(l)l.textContent=LQSORTS[LQSORT][1];lqPaint(FSL);return}
   if(t.dataset.in==='tfile'&&t.files[0]){photoToTheme(t.files[0]);return}
   if(t.dataset.in==='sfile'&&t.files[0]){photoToTheme(t.files[0],'simg');return}
   if(t.dataset.act==='counter'){S.counter=t.value==='any'?'any':+t.value;refreshSearch()}});
@@ -1873,7 +1938,7 @@ document.addEventListener('click',e=>{
   case 'back':back();break;
   case 'sstyle':{const cb=customBase();updateCustom({...cb,sstyle:d.v==='overlay'?'overlay':'behind',...(d.v==='overlay'&&!cb.scol?{scol:rgbHex(cb.panel)}:{})});break}
   case 'srm':{const cb=customBase();const {simg,sov,...rest}=cb;updateCustom({...rest,simg:null});break}
-  case 'closesheet':{const all=document.querySelectorAll('.sheetbg');if(all.length)all[all.length-1].remove();break}
+  case 'closesheet':{const all=document.querySelectorAll('.sheetbg');if(all.length)dismissSheet(all[all.length-1]);break}
   case 'settings':go('settings');break;
   case 'new':go('new');break;
   case 'mkll':sheet('Lists & loops',`<div class="newc2"><button class="big s" data-act="mkll2" data-t="loop"><span class="ic">🔁</span><span><b>Loop</b><small>A combo or infinite you want to remember</small></span></button><button class="big s" data-act="mkll2" data-t="wish"><span class="ic">✨</span><span><b>Wish list</b><small>Cards you want someday</small></span></button></div>`,'mkll');break;
@@ -1881,16 +1946,18 @@ document.addEventListener('click',e=>{
   case 'lists':LV='decks';LT='deck';go('lists');break;
   case 'lview':LV=d.v;LT=d.v==='decks'?'deck':d.v==='buy'?'buy':'all';render();break;
   case 'otherlists':LV='other';LT='all';go('lists');break;
-  case 'search':setSearch();go('search');break;
+  case 'search':loopSearch(null);break;
+  case 'openquick':loopSearch(S.addTo,'quick',S.tagTo,{...S});break;
+  case 'qclear':S.quick='';refreshSearch();break;
   case 'open':openList(id);break;
   case 'editdeck':DTAB='cards';HAND=null;go('deck',{id});break
-  case 'tlink':{const t={k:d.k,v:d.v};const snap=takeSnap();closeSheet();setSearch({addTo:S.addTo,tagTo:S.tagTo,legal:S.legal,colors:lockCols(S.addTo,S.tagTo),groups:[{terms:[t],mode:'and'}]});S.tab='all';go('results',{snap});break}
+  case 'tlink':{const t={k:d.k,v:d.v};const seed={addTo:S.addTo,tagTo:S.tagTo,legal:S.legal,colors:lockCols(S.addTo,S.tagTo),groups:[{terms:[t],mode:'and'}]};if($('#lqbody')){closeSheet('card');setSearch(seed);LQSHOWN=60;FSV='res';addTab(FSL,defaultSearchMode(FSL&&listById(FSL)));break}loopSearch(seed.addTo,undefined,seed.tagTo,seed);break}
   case 'cwother':{const p=$('#apanel');if(p){p.hidden=!p.hidden;A.setAttribute('aria-expanded',String(!p.hidden));if(!p.hidden)setTimeout(()=>p.scrollIntoView({behavior:'smooth',block:'nearest'}),30)}break}
   case 'cwall':{const g=$('#cwallg');if(g){g.hidden=!g.hidden;A.innerHTML=g.hidden?'View all<br>'+g.children.length:'Hide';if(!g.hidden)setTimeout(()=>g.scrollIntoView({behavior:'smooth',block:'nearest'}),30)}break}
   case 'addtoggle':{const p=$('#apanel');if(p){p.hidden=!p.hidden;A.classList.toggle('open',!p.hidden);A.setAttribute('aria-expanded',String(!p.hidden))}break}
   case 'atab':{PTAB=d.v;const pp=pickerParts(id,'inline',(PTGT&&listById(PTGT)||{}).leader);const p=$('#apanel');if(p)p.innerHTML=pp.th+'<div class="pbody">'+pp.body+'</div>';break}
   case 'tstep':{if(!PTGT)break;const n=addCard(PTGT,id,+d.d);const e=$('#tnum');if(e)e.textContent=n;const bd=document.querySelector('.sheetbg[data-sheet="card"] .bd');let cx={};try{cx=JSON.parse(bd.dataset.ctx||'{}')}catch(x){}
-    if(cx.deck&&cx.deck===PTGT){const dn=$('#dnum');if(dn)dn.textContent=n;render(true)}else if($('#rows')){const sc=$('.screen',app()).scrollTop;paintRows($('.screen',app()),true);$('.screen',app()).scrollTop=sc}
+    if(cx.deck&&cx.deck===PTGT){const dn=$('#dnum');if(dn)dn.textContent=n;render(true)}else if($('#fsres'))paintRows($('#fsres'),true);else if($('#lqr'))lqPaint(FSL);else if($('#rows')){const sc=$('.screen',app()).scrollTop;paintRows($('.screen',app()),true);$('.screen',app()).scrollTop=sc}
     break}
   case 'dstep':{const n=addCard(d.deck,id,+d.d);const e=$('#dnum');if(e)e.textContent=n;render(true);break}
   case 'adv':closeSheet();go('adv');break;
@@ -1914,19 +1981,19 @@ document.addEventListener('click',e=>{
   /* search */
   case 'color':{const i=S.colors.indexOf(d.k);i<0?S.colors.push(d.k):S.colors.splice(i,1);refreshSearch();break}
   case 'panel':rangeSheet(d.k);break;
-  case 'rangedone':{let a0=+$('#r0').value,a1=+$('#r1').value;if(a0>a1)[a0,a1]=[a1,a0];if(d.k==='cost')S.cost=[a0,a1];else S.power=(a0===0&&a1>=13000)?null:[a0,a1];closeSheet('rng');refreshSearch();break}
-  case 'rangeclear':{if(d.k==='cost')S.cost=[0,10];else S.power=null;closeSheet('rng');refreshSearch();break}
+  case 'rangedone':{let a0=+$('#r0').value,a1=+$('#r1').value;if(a0>a1)[a0,a1]=[a1,a0];if(d.k==='cost'){S.cost=[a0,a1];S.quickCosts=[];}else S.power=(a0===0&&a1>=13000)?null:[a0,a1];closeSheet('rng');refreshSearch();break}
+  case 'rangeclear':{if(d.k==='cost'){S.cost=[0,10];S.quickCosts=[];}else S.power=null;closeSheet('rng');refreshSearch();break}
   case 'lqfull':addTab(d.l,'full');break;
-  case 'lqdir':{LQDIR=-LQDIR;A.textContent=lqDirArrow();A.title=A.ariaLabel=lqDirLabel();toast(lqDirLabel().slice(2));lqPaint(LOOPCUR);break}
-  case 'lqart':{LQART=d.v==='1';document.querySelectorAll('[data-act=lqart]').forEach(b=>b.classList.toggle('on',(b.dataset.v==='1')===LQART));lqPaint(LOOPCUR);break}
+  case 'lqdir':{LQDIR=-LQDIR;A.textContent=lqDirArrow();A.title=A.ariaLabel=lqDirLabel();toast(lqDirLabel().slice(2));lqPaint(FSL);break}
+  case 'lqart':{S.versions=d.v==='1';document.querySelectorAll('[data-act=lqart]').forEach(b=>b.classList.toggle('on',(b.dataset.v==='1')===S.versions));lqPaint(FSL);break}
   case 'lqv':{const L=listById(d.l);if(!L)break;const sc=$('#lqbody')?$('#lqbody').closest('.bd'):null,top=sc?sc.scrollTop:0;if(L.type==='buy'){const n=addCard(d.l,d.k,1);toast('Added · '+n+' of this art')}else if(L.type==='wish'){const on=toggleLoopCard(d.l,d.k);toast(on?'Added to wish list':'Removed from wish list')}else toggleLoopCard(d.l,baseOf(d.k));lqPaint(d.l);if(sc)sc.scrollTop=top;render(true);break}
-  case 'lqcol':{const i=LQCOL.indexOf(d.k);i<0?LQCOL.push(d.k):LQCOL.splice(i,1);$('#lqf').innerHTML=lqFiltHTML();lqPaint(LOOPCUR);break}
-  case 'lqcost':{const n=+d.k,i=LQCOST.indexOf(n);i<0?LQCOST.push(n):LQCOST.splice(i,1);$('#lqf').innerHTML=lqFiltHTML();lqPaint(LOOPCUR);break}
-  case 'lqleg':{LQALL=d.v==='0';document.querySelectorAll('[data-act=lqleg]').forEach(b=>b.classList.toggle('on',(b.dataset.v==='0')===LQALL));lqPaint(LOOPCUR);break}
-  case 'viewlist':{closeSheet&&document.querySelectorAll('.sheetbg').forEach(x=>x.remove());const i=stack.map((x,j)=>x.p&&x.p.id===id&&['gallery','deck','loop','simple'].includes(x.name)?j:-1).filter(j=>j>=0).pop();
+  case 'lqcol':{const i=S.colors.indexOf(d.k);i<0?S.colors.push(d.k):S.colors.splice(i,1);LQSHOWN=60;$('#lqf').innerHTML=lqFiltHTML();lqPaint(FSL);break}
+  case 'lqcost':{const n=+d.k,i=S.quickCosts.indexOf(n);i<0?S.quickCosts.push(n):S.quickCosts.splice(i,1);S.cost=[0,10];delete S.x.ops.cost;LQSHOWN=60;$('#lqf').innerHTML=lqFiltHTML();lqPaint(FSL);break}
+  case 'lqleg':{S.legal=d.v==='1';document.querySelectorAll('[data-act=lqleg]').forEach(b=>b.classList.toggle('on',(b.dataset.v==='1')===S.legal));LQSHOWN=60;lqPaint(FSL);break}
+  case 'viewlist':{closeSheet();const i=stack.map((x,j)=>x.p&&x.p.id===id&&['gallery','deck','loop','simple'].includes(x.name)?j:-1).filter(j=>j>=0).pop();
     if(i!=null&&i>=0){stack.length=i+1;render()}else openList(id);break}
-  case 'legal':S.legal=d.v==='1';if($('#fsres')){fsResults(FSL);break}if($('#rows')&&!$('#ebody')){render(true);break}refreshSearch();break;
-  case 'vers':S.versions=d.v==='1';if($('#fsres')){fsResults(FSL);break}if($('#rows')){if($('#ebody'))refreshSearch();else render(true)}else refreshSearch();break;
+  case 'legal':S.legal=d.v==='1';if($('#lqbody')){if($('#fsres'))fsResults(FSL);else refreshSearch();break}if($('#rows')&&!$('#ebody')){render(true);break}refreshSearch();break;
+  case 'vers':S.versions=d.v==='1';if($('#lqbody')){if($('#fsres'))fsResults(FSL);else refreshSearch();break}if($('#rows')){if($('#ebody'))refreshSearch();else render(true)}else refreshSearch();break;
   case 'mode':{const g=S.groups[+d.g];g.mode=g.mode==='or'?'and':'or';refreshSearch();break}
   case 'rm':S.groups[+d.g].terms.splice(+d.i,1);refreshSearch();break;
   case 'addterm':{S.groups[+d.g].terms.push({k:d.k,v:d.v});S.q='';S.gi=+d.g;refreshSearch(true);break}
@@ -1943,7 +2010,7 @@ document.addEventListener('click',e=>{
   case 'view':{VIEW=d.v;document.querySelectorAll('[data-act=view]').forEach(b=>b.classList.toggle('on',b.dataset.v===VIEW));paintRows($('#fsres')||$('.screen',app()));break}
   case 'more':{SHOWN+=60;paintRows($('#fsres')||$('.screen',app()));break}
   case 'card':{const ctx={};if(d.deck)ctx.deck=d.deck;
-    PTGT=d.deck||S.addTo||'';CARDSEQ=null;CSI=0;
+    PTGT=d.deck||((A.closest('#lqbody')||A.closest('#rows'))?S.addTo:'')||'';CARDSEQ=null;CSI=0;
     if(!d.deck){
       const scr=A.closest('.screen');
       if(A.closest('#rows')&&CUR.length>1){CARDSEQ=CUR.map(x=>[x.c.id,x.v]);CSI=Math.max(0,CARDSEQ.findIndex(x=>x[0]===id&&(!d.v||x[1]===d.v)))}
@@ -1954,7 +2021,7 @@ document.addEventListener('click',e=>{
     if(S.tagTo){const arr=ST.tags[S.tagTo]=ST.tags[S.tagTo]||[];const i=arr.indexOf(id);i<0?arr.push(id):arr.splice(i,1);save();A.textContent=i<0?'✓':'+';A.classList.toggle('n',i<0)}
     else if(S.addTo&&listById(S.addTo).type==='loop'){const on=toggleLoopCard(S.addTo,id);A.textContent=on?'✓':'+';A.classList.toggle('n',on)}
     else if(S.addTo){const _T=listById(S.addTo).type;const n=addCard(S.addTo,(_T==='buy'||_T==='wish')&&d.v?d.v:id,1);A.textContent=n;A.classList.add('n');if(listById(S.addTo).type==='deck'&&n>=maxCopies(BY[id]))toast('4 copies — the maximum')}
-    else listPicker(id);if($('#fsres'))render(true);break}
+    else listPicker(id);if($('#fsres')&&S.addTo){render(true);resultsInner()}break}
   /* popup */
   case 'cnav':cardNav(+d.d);break
   case 'pv':{$('#pimg').src=img(d.v);{const bd=document.querySelector('.sheetbg[data-sheet="card"] .bd');let cx={};try{cx=JSON.parse(bd.dataset.ctx||'{}')}catch(e){}if(cx.deck){const l=listById(cx.deck);if(l){(l.vers=l.vers||{})[d.id]=d.v;l.ts=Date.now();save();render(true)}}}document.querySelectorAll('.ver,.cwt[data-v]').forEach(x=>x.classList.toggle('on',x.dataset.v===d.v));const cb=document.querySelector('[data-act="cover"]');if(cb)cb.dataset.v=d.v;break}
@@ -1962,7 +2029,7 @@ document.addEventListener('click',e=>{
   case 'addlist':listPicker(id);break;
   case 'tagleader':leaderPicker(l=>{const arr=ST.tags[l]=ST.tags[l]||[];if(!arr.includes(id))arr.push(id);save();closeSheet('leader');toast('Tagged to '+BY[l].name)},'Tag to which Leader?');break;
   case 'ptab':listPicker(id,d.v);break
-  case 'pstep':{const l=listById(d.l);const before=qtyIn(l,id);const n=addCard(d.l,id,+d.d);document.querySelectorAll(`[data-pn="${d.l}"]`).forEach(e=>e.textContent=n);if(document.querySelector('.sheetbg[data-sheet="card"]')){const bd=document.querySelector('.sheetbg[data-sheet="card"] .bd');let cx={};try{cx=JSON.parse(bd.dataset.ctx||'{}')}catch(x){}if(cx.deck&&cx.deck===d.l){render(true)}else if($('#rows')){const sc=$('.screen',app()).scrollTop;paintRows($('.screen',app()),true);$('.screen',app()).scrollTop=sc}}if(+d.d>0&&n===before)toast('4 copies — the maximum');break}
+  case 'pstep':{const l=listById(d.l);const before=qtyIn(l,id);const n=addCard(d.l,id,+d.d);document.querySelectorAll(`[data-pn="${d.l}"]`).forEach(e=>e.textContent=n);if(document.querySelector('.sheetbg[data-sheet="card"]')){const bd=document.querySelector('.sheetbg[data-sheet="card"] .bd');let cx={};try{cx=JSON.parse(bd.dataset.ctx||'{}')}catch(x){}if(cx.deck&&cx.deck===d.l){render(true)}else if($('#fsres'))paintRows($('#fsres'),true);else if($('#lqr'))lqPaint(FSL);else if($('#rows')){const sc=$('.screen',app()).scrollTop;paintRows($('.screen',app()),true);$('.screen',app()).scrollTop=sc}}if(+d.d>0&&n===before)toast('4 copies — the maximum');break}
   case 'addto':{const n=addCard(d.l,id,1);closeSheet('pick');toast('Added to '+listById(d.l).name);break}
   case 'pnew':{
     if(PTAB==='deck'){newBuildSheet(id);break}
@@ -1971,7 +2038,7 @@ document.addEventListener('click',e=>{
   case 'loopt':{const on=toggleLoopCard(d.l,id);if($('#loopgrid'))render(true);loopSheetPaint(id);const cc=CURCARD;if(cc&&cc.id===id){const bt=document.querySelector('.loopbtn');if(bt)bt.innerHTML='🔁 Add to loop'+(loopsWith(id)?' · in '+loopsWith(id):'')}toast(on?'Added to loop':'Removed from loop');break}
   case 'lpcreate':{const nm=(($('#lpname')||{}).value||'').trim();if(!nm){toast('Name the loop first');break}const L=mkList('loop',null,nm);toggleLoopCard(L.id,id,true);loopSheetPaint(id);toast('Created “'+nm+'” and added');break}
   case 'loopmore':loopSearch(d.l);break
-  case 'lqt':{const L=listById(d.l);if(L&&L.type==='buy'){addCard(d.l,id,1);toast('Added · need '+L.cards[id].need)}else toggleLoopCard(d.l,id);lqPaint(d.l);render(true);break}
+  case 'lqt':{const L=d.l&&listById(d.l);if(L&&L.type==='buy'){addCard(d.l,id,1);toast('Added · need '+L.cards[id].need)}else if(L&&L.type==='deck'){const n=addCard(d.l,id,1);if(n>=maxCopies(BY[id]))toast('Maximum copies reached')}else if(L)toggleLoopCard(d.l,id);else if(S.tagTo){const a=ST.tags[S.tagTo]=ST.tags[S.tagTo]||[],i=a.indexOf(id);i<0?a.push(id):a.splice(i,1);save()}else{listPicker(id);break}if(L)render(true);lqPaint(FSL);break}
   case 'lcard':CARDSEQ=null;cardPopup(id,BY[id].ver[0][0],{});break
   case 'cardnewbuild':newBuildSheet(id);break
   case 'nbcreate':{const L=($('#nbl')||{}).value,nm=(($('#nbn')||{}).value||'').trim();if(!L||!BY[L])break;const nl=mkList('deck',L,nm||autoBuildName(L));addCard(nl.id,id,1);PTGT=nl.id;const cc=CURCARD;closeSheet();toast('Created “'+nl.name+'” with this card');if(cc&&cc.id===id)cardPopup(cc.id,cc.v,cc.ctx);break}
@@ -1981,9 +2048,9 @@ document.addEventListener('click',e=>{
   case 'leader':closeSheet();go('leader',{id});break;
   case 'pickl':window._lp.next(id);break;
   case 'untag':{ST.tags[d.l]=(ST.tags[d.l]||[]).filter(x=>x!==id);save();render(true);break}
-  case 'tagsearch':setSearch({tagTo:id,colors:lockCols(null,id)});go('search');break;
-  case 'addsearch':{const l=listById(id);setSearch({addTo:id,legal:l&&l.type==='loop',versions:!!(l&&(l.type==='buy'||l.type==='wish')),colors:lockCols(id,null)});go('search');break}
-  case 'adddeck':{const l=listById(id);setSearch({addTo:id,colors:BY[l.leader].col.split('')});go('search');break}
+  case 'tagsearch':loopSearch(null,'quick',id);break;
+  case 'addsearch':loopSearch(id);break;
+  case 'adddeck':loopSearch(id,'full');break;
   /* lists */
   case 'wishlists':LV='other';LT='wish';go('lists');break;
   case 'ltab':LT=d.v;render();break;
@@ -2081,27 +2148,29 @@ document.addEventListener('click',e=>{
     Object.entries(l.cards).forEach(([k,x])=>{if(!x.have)return;n+=x.have;if(own){const b=baseOf(k);ST.owned[b]=(ST.owned[b]||0)+x.have}x.need=Math.max(0,x.need-x.have);x.have=0;if(!x.need){delete l.cards[k];gone++}});l.shop=false;l.ts=Date.now();save();closeSheet('upd');render();toast('List updated · '+n+' found'+(gone?' · '+gone+' card'+(gone===1?'':'s')+' done':''));break}
   case 'bopen':{closeSheet('menu');const t=stack[stack.length-1];if(t.name==='simple'&&t.p.id===id){t.p.mode=d.v;render()}else go('simple',{id,mode:d.v});break}
   case 'shopkeep':{const l=listById(id);l.shop=false;save();closeSheet('upd');render();break}
-  case 'tcgloadq':{A.remove();loadPrices(d.l).then(()=>{if($('#lqr'))lqPaint(LOOPCUR)});break}
-  case 'artadd':{const cid=d.c,pid=+d.p;addArt(cid,pid,d.lab||'',d.set||'').then(()=>{tcgAllSheet(cid,d.l||null);if($('#lqr'))lqPaint(LOOPCUR);render(true)});break}
-  case 'artnew':{const cid=d.c,pid=+d.p,x=tcgCands(cid).find(y=>y[0]===pid);closeSheet('tpw');addArt(cid,pid,x?artName(x[1]):'',x?x[3]:'').then(()=>{const L=listById(d.l);if(L&&L.type==='buy'){const n=addCard(d.l,cid+'~t'+pid,1);toast('Added to list · '+n)}else if(L)toggleLoopCard(d.l,cid);tcgAllSheet(cid,d.l);if($('#lqr'))lqPaint(LOOPCUR);render(true)});break}
-  case 'artrm':{removeMyArt(d.c,+d.p);tcgAllSheet(d.c,d.l||null);if($('#lqr'))lqPaint(LOOPCUR);render(true);toast('Removed from your arts');break}
+  case 'tcgloadq':{A.remove();loadPrices(d.l).then(()=>{if($('#lqr'))lqPaint(FSL)});break}
+  case 'artadd':{const cid=d.c,pid=+d.p;addArt(cid,pid,d.lab||'',d.set||'').then(()=>{tcgAllSheet(cid,d.l||null);if($('#lqr'))lqPaint(FSL);render(true)});break}
+  case 'artnew':{const cid=d.c,pid=+d.p,x=tcgCands(cid).find(y=>y[0]===pid);closeSheet('tpw');addArt(cid,pid,x?artName(x[1]):'',x?x[3]:'').then(()=>{const L=listById(d.l);if(L&&L.type==='buy'){const n=addCard(d.l,cid+'~t'+pid,1);toast('Added to list · '+n)}else if(L)toggleLoopCard(d.l,cid);tcgAllSheet(cid,d.l);if($('#lqr'))lqPaint(FSL);render(true)});break}
+  case 'artrm':{removeMyArt(d.c,+d.p);tcgAllSheet(d.c,d.l||null);if($('#lqr'))lqPaint(FSL);render(true);toast('Removed from your arts');break}
   case 'artreqs':ARTQ=null;go('artreq');loadArtQ();break;
   case 'artok':{(async()=>{try{await sbf('/rest/v1/sky_added_arts',{method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},json:{card_id:d.c,tcg_pid:+d.p,label:d.lab||'',set_name:d.set||''}});await sbf(`/rest/v1/sky_art_requests?card_id=eq.${encodeURIComponent(d.c)}&tcg_pid=eq.${+d.p}&status=eq.open`,{method:'PATCH',headers:{Prefer:'return=minimal'},json:{status:'approved'}});toast('Approved · now in Skypiedia for everyone')}catch(e){toast('Couldn’t approve: '+e.message)}loadArtQ()})();break}
   case 'artno':{(async()=>{try{await sbf(`/rest/v1/sky_art_requests?card_id=eq.${encodeURIComponent(d.c)}&tcg_pid=eq.${+d.p}&status=eq.open`,{method:'PATCH',headers:{Prefer:'return=minimal'},json:{status:'ignored'}});toast('Ignored')}catch(e){toast('Couldn’t update: '+e.message)}loadArtQ()})();break}
   case 'artdel':{confirmSheet('Remove this art for everyone?',async()=>{closeSheet();try{await sbf(`/rest/v1/sky_added_arts?card_id=eq.${encodeURIComponent(d.c)}&tcg_pid=eq.${+d.p}`,{method:'DELETE',headers:{Prefer:'return=minimal'}});toast('Removed')}catch(e){toast('Couldn’t remove: '+e.message)}loadArtQ()});break}
   case 'tcgall':tcgAllSheet(id,d.l);break;
-  case 'tcgload':{closeSheet('tpa');loadPrices(d.l).then(()=>{tcgAllSheet(id,d.l);if($('#lqr'))lqPaint(LOOPCUR)});break}
-  case 'tcgadd':{const L=listById(d.l);if(!L)break;if(L.type==='buy'){const n=addCard(d.l,d.k,1);toast('Added · '+n+' of this art')}else toggleLoopCard(d.l,baseOf(d.k));tcgAllSheet(d.c,d.l);if($('#lqr'))lqPaint(LOOPCUR);render(true);break}
+  case 'tcgload':{closeSheet('tpa');loadPrices(d.l).then(()=>{tcgAllSheet(id,d.l);if($('#lqr'))lqPaint(FSL)});break}
+  case 'tcgadd':{const L=listById(d.l);if(!L)break;if(L.type==='buy'){const n=addCard(d.l,d.k,1);toast('Added · '+n+' of this art')}else toggleLoopCard(d.l,baseOf(d.k));tcgAllSheet(d.c,d.l);if($('#lqr'))lqPaint(FSL);render(true);break}
   case 'tcgaddpick':{const c=BY[d.c],pid=+d.p;sheet('Which art is this?',`<div class="tpyou"><img referrerpolicy="no-referrer" src="${tcgImg(pid)}" alt="" onerror="this.style.visibility='hidden'"><div><b>TCGplayer listing</b><div class="hint">Tap the matching art below. Skypiedia remembers it for prices.</div></div></div><div class="tpgrid"><button class="tpc tpnew" data-act="artnew" data-l="${d.l}" data-c="${d.c}" data-p="${pid}"><span class="tpplus">＋</span><b>It’s a new art</b><span>Add it${ISADMIN?' to Skypiedia':' for you and request it'}</span></button>${c.ver.filter(v=>!tcgPid(v[0])).map(v=>`<button class="tpc" data-act="tcglink" data-l="${d.l}" data-c="${d.c}" data-k="${esc(v[0])}" data-p="${pid}"><img referrerpolicy="no-referrer" loading="lazy" src="${img(v[0])}" alt="" onerror="this.style.visibility='hidden'"><b>${esc(artLabel(v[0]))}</b></button>`).join('')}</div>`,'tpw');break}
-  case 'tcglink':{const L=listById(d.l);ST.tcgpick=ST.tcgpick||{};ST.tcgpick[d.k]=+d.p;save();closeSheet('tpw');if(L&&L.type==='buy'){const n=addCard(d.l,d.k,1);toast('Added · '+n+' of this art')}else if(L)toggleLoopCard(d.l,d.c);tcgAllSheet(d.c,d.l);if($('#lqr'))lqPaint(LOOPCUR);render(true);break}
+  case 'tcglink':{const L=listById(d.l);ST.tcgpick=ST.tcgpick||{};ST.tcgpick[d.k]=+d.p;save();closeSheet('tpw');if(L&&L.type==='buy'){const n=addCard(d.l,d.k,1);toast('Added · '+n+' of this art')}else if(L)toggleLoopCard(d.l,d.c);tcgAllSheet(d.c,d.l);if($('#lqr'))lqPaint(FSL);render(true);break}
   case 'tcgpick':tcgPickSheet(id);break;
   case 'tcgset':{ST.tcgpick=ST.tcgpick||{};if(d.p)ST.tcgpick[d.k]=+d.p;else delete ST.tcgpick[d.k];save();closeSheet('tp');render(true);break}
   case 'prices':closeSheet('pr');loadPrices(id);break;
   case 'bdel':{const l=listById(d.l);delete l.cards[id];l.ts=Date.now();save();render(true);toast('Deleted from the list');break}
   case 'bfdecks':loopSearch(id,'decks');break;
-  case 'lqtab':addTab(d.l,d.v);break;
-  case 'fsshow':fsResults(d.l);break;
-  case 'fsedit':fsBuilder(d.l);break;
+  case 'lqtab':addTab(FSL,d.v);break;
+  case 'lqmore':LQSHOWN+=60;lqPaint(FSL);break;
+  case 'fsadv':fsAdvanced(FSL);break;
+  case 'fsshow':S.tab='all';fsResults(FSL);break;
+  case 'fsedit':fsBuilder(FSL);break;
   case 'bfback':BF.stage='builds';addTab(id,'decks');break;
   case 'bfpick':BF.did=d.d;BF.pick={};BF.stage='pick';addTab(d.l,'decks');break;
   case 'bfaddall':{const dk=listById(d.d);bfMerge(d.l,dk,bfRows(dk).map(r=>[r.k,r.want,r.n]));break}
@@ -2113,7 +2182,7 @@ document.addEventListener('click',e=>{
   case 'bfovdone':{const L=listById(d.l);BF.ov.forEach(o=>{const x=L.cards[o.k];if(x){x.need=o.pick;x.have=Math.min(x.have,x.need)}});L.ts=Date.now();save();closeSheet('lq');BF.stage='builds';render(true);toast('List updated');break}
   case 'rmcard':{delete listById(d.l).cards[id];save();render(true);break}
   }});
-document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSheet();if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&document.querySelector('.sheetbg[data-sheet="card"]')&&!/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName||'')){e.preventDefault();cardNav(e.key==='ArrowRight'?1:-1)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){const a=document.querySelectorAll('.sheetbg');if(a.length)dismissSheet(a[a.length-1])}if((e.key==='ArrowLeft'||e.key==='ArrowRight')&&document.querySelector('.sheetbg[data-sheet="card"]')&&!/INPUT|TEXTAREA|SELECT/.test((e.target||{}).tagName||'')){e.preventDefault();cardNav(e.key==='ArrowRight'?1:-1)}});
 let _sx=null;document.addEventListener('touchstart',e=>{_sx=e.target.closest&&e.target.closest('.sheetbg[data-sheet="card"] .cwrap')?e.touches[0].clientX:null},{passive:true});
 document.addEventListener('touchend',e=>{if(_sx==null)return;const dx=e.changedTouches[0].clientX-_sx;_sx=null;if(Math.abs(dx)>50)cardNav(dx<0?1:-1)},{passive:true});
 applyTheme();
@@ -2130,7 +2199,7 @@ try{applyExtras(JSON.parse(localStorage.getItem('skypiedia.extras')||'null'))}ca
   try{localStorage.setItem('skypiedia.extras',JSON.stringify(j));localStorage.setItem('skypiedia.extras.t',String(Date.now()))}catch(e){}
   applyExtras(j)}catch(e){}})();
 /* remember where you are in this tab, so a refresh brings you back to the same screen */
-function saveNav(){try{const sc=$('.screen',app());sessionStorage.setItem('skypiedia.nav',JSON.stringify({stack,S,ptgt:PTGT,sc:sc?sc.scrollTop:0,shown:SHOWN,t:Date.now()}))}catch(e){}}
+function saveNav(){try{const sc=$('.screen',app());sessionStorage.setItem('skypiedia.nav',JSON.stringify({stack,S:SEARCH_SESSION?SEARCH_SESSION.S:S,ptgt:SEARCH_SESSION?SEARCH_SESSION.PTGT:PTGT,sc:sc?sc.scrollTop:0,shown:SEARCH_SESSION?SEARCH_SESSION.SHOWN:SHOWN,t:Date.now()}))}catch(e){}}
 window.addEventListener('pagehide',saveNav);window.addEventListener('beforeunload',saveNav);document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveNav()});
 (()=>{let n=null;try{n=JSON.parse(sessionStorage.getItem('skypiedia.nav')||'null')}catch(e){}
   const ok=e=>e&&SCREENS[e.name]&&(!e.p||!e.p.id||listById(e.p.id)||BY[e.p.id]);
@@ -2152,6 +2221,6 @@ document.addEventListener('pointermove',e=>{if(!CROP)return;const k=1.6;const px
 const endCrop=()=>{if(!CROP)return;const c=CROP.cur;CROP=null;setTheme(ST.myTheme={...customBase(),px:c.px,py:c.py,id:'custom'})};
 document.addEventListener('pointerup',endCrop);document.addEventListener('pointercancel',endCrop);
 
-document.addEventListener('keydown',e=>{if(e.key==='Backspace'&&e.target&&e.target.dataset&&e.target.dataset.in==='q'&&!e.target.value){const g=S.groups[+e.target.dataset.g];if(g&&g.terms.length){e.preventDefault();g.terms.pop();S.gi=+e.target.dataset.g;refreshSearch(true);return}}if(e.key==='Enter'&&e.target){const m={avq:'avadd',avnq:'avnot',avtyped:'avtype'}[e.target.id];if(m){e.preventDefault();const b=document.querySelector('[data-act='+m+']');if(b)b.click()}}if(e.key==='Enter'&&e.target&&e.target.id==='pnewname'){const b=document.querySelector('[data-act=pcreate]');if(b)b.click()}});
+document.addEventListener('keydown',e=>{if(e.key==='Backspace'&&e.target&&e.target.dataset&&e.target.dataset.in==='q'&&!e.target.value){const g=S.groups[+e.target.dataset.g];if(g&&g.terms.length){e.preventDefault();g.terms.pop();S.gi=+e.target.dataset.g;refreshSearch(true);return}}if(e.key==='Enter'&&e.target&&e.target.dataset.in==='q'&&e.target.value.trim()){e.preventDefault();const q=e.target.value.trim(),g=S.groups[+e.target.dataset.g],col=colorCode(q.replace(/^colou?r\s*:\s*/i,''));if(col&&(/^(colou?r\s*:)/i.test(q)||COLOR_NAMES.some(n=>n.toLowerCase()===q.toLowerCase()))){g.terms.push({k:'color',v:CNAME[col]});S.q='';refreshSearch(true)}else{const b=e.target.closest('.box').querySelector('[data-act=addterm]');if(b)b.click()}return}if(e.key==='Enter'&&e.target){const m={avq:'avadd',avnq:'avnot',avtyped:'avtype'}[e.target.id];if(m){e.preventDefault();const b=document.querySelector('[data-act='+m+']');if(b)b.click()}}if(e.key==='Enter'&&e.target&&e.target.id==='pnewname'){const b=document.querySelector('[data-act=pcreate]');if(b)b.click()}});
 
 </script></body></html>

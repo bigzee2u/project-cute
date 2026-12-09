@@ -1,12 +1,19 @@
 /* Sheets, popup, lists, decks, leaders, settings, events */
+let SEARCH_SESSION=null;
+function dismissSheet(d){
+  if(!d)return;
+  const restore=d.dataset.sheet==='lq'&&SEARCH_SESSION;
+  d.remove();
+  if(restore){SEARCH_SESSION=null;S=restore.S;VIEW=restore.VIEW;PTGT=restore.PTGT;CUR=restore.CUR;SHOWN=restore.SHOWN;CURCARD=restore.CURCARD;CARDSEQ=restore.CARDSEQ;CSI=restore.CSI;FSL=null;if(['search','results','adv'].includes(stack[stack.length-1]?.name))render(true)}
+}
 function sheet(title,html,id){
   closeSheet(id);
   const d=document.createElement('div');d.className='sheetbg';d.dataset.sheet=id||'s';
   const under=document.querySelector('.sheetbg');
   d.innerHTML=`<div class="sheet" role="dialog" aria-label="${esc(title)}"><div class="grab"></div><div class="hd">${under?'<button class="sback" data-act="closesheet" aria-label="Back">‹</button>':''}<h2>${esc(title)}</h2><button class="x" data-act="closesheet" aria-label="Close">×</button></div><div class="bd">${html}</div></div>`;
-  d.addEventListener('click',e=>{if(e.target===d)d.remove()});
+  d.addEventListener('click',e=>{if(e.target===d)dismissSheet(d)});
   document.body.appendChild(d);return d}
-function closeSheet(id){document.querySelectorAll('.sheetbg'+(id?`[data-sheet="${id}"]`:'')).forEach(x=>x.remove())}
+function closeSheet(id){[...document.querySelectorAll('.sheetbg'+(id?`[data-sheet="${id}"]`:''))].reverse().forEach(dismissSheet)}
 /* ---- list helpers ---- */
 const listById=id=>ST.lists.find(l=>l.id===id);
 const maxCopies=c=>/you may have any number of this card in your deck/i.test(c.text||'')?Infinity:4;
@@ -551,7 +558,7 @@ AFTER.settings=scr=>{$('#nm',scr).addEventListener('input',e=>{ST.name=e.target.
 /* ---------- Loops: combos worth remembering, without making a deck ---------- */
 const loopsAll=()=>ST.lists.filter(l=>l.type==='loop'&&!l.archived).sort((a,b)=>(b.ts||0)-(a.ts||0));
 const loopsWith=id=>loopsAll().filter(l=>l.cards[id]).length;
-let LOOPCUR=null,LQALL=false;
+let LOOPCUR=null;
 function toggleLoopCard(lid,cid,force){const l=listById(lid);if(!l)return false;const has=!!l.cards[cid];const want=force===undefined?!has:force;if(want&&!has)l.cards[cid]=1;else if(!want&&has)delete l.cards[cid];l.ts=Date.now();save();LOOPCUR=lid;return want}
 SCREENS.loop=p=>{
   const l=listById(p.id);if(!l)return'<div class="top"><button class="back" data-act="back">‹</button><h1>Loop</h1></div>';
@@ -571,10 +578,9 @@ function loopSheetBody(cid){
   ${cur&&cur.type==='loop'?`<button class="btn line mt" data-act="loopmore" data-l="${cur.id}">＋ Add more cards to “${esc(cur.name)}”</button>`:''}`}
 function loopSheet(cid){const d=sheet('Add '+BY[cid].name+' to a loop',`<div id="lpbody">${loopSheetBody(cid)}</div>`,'loop');return d}
 function loopSheetPaint(cid){const b=$('#lpbody');if(b)b.innerHTML=loopSheetBody(cid)}
-let LQCOL=[],LQCOST=[];
-const lqOK=c=>(!LQCOL.length||[...c.col].some(k=>LQCOL.includes(k)))&&(!LQCOST.length||LQCOST.includes(Math.min(10,c.cost??-1)));
-function lqFiltHTML(){return `<div class="dots lqdots">`+Object.keys(HEX).map(k=>`<button class="dot ${LQCOL.includes(k)?'on':''}" style="--c:${HEX[k]}" data-act="lqcol" data-k="${k}" aria-label="${CNAME[k]}">${LQCOL.includes(k)?'✓':''}</button>`).join('')+`</div><div class="lqcost">`+[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<button class="${LQCOST.includes(n)?'on':''}" data-act="lqcost" data-k="${n}" aria-label="Cost ${n}${n===10?' or more':''}">${n}</button>`).join('')+`</div>`}
-let LQART=false,LQSORT='cost',LQDIR=1;
+
+function lqFiltHTML(){return `<div class="dots lqdots">`+Object.keys(HEX).map(k=>`<button class="dot ${S.colors.includes(k)?'on':''}" style="--c:${HEX[k]}" data-act="lqcol" data-k="${k}" aria-label="${CNAME[k]}">${S.colors.includes(k)?'✓':''}</button>`).join('')+`</div><div class="lqcost">`+[0,1,2,3,4,5,6,7,8,9,10].map(n=>`<button class="${S.quickCosts.includes(n)?'on':''}" data-act="lqcost" data-k="${n}" aria-label="Cost ${n}${n===10?' or more':''}">${n}</button>`).join('')+`</div>`}
+let LQSORT='cost',LQDIR=1,LQSHOWN=60;
 const LQCO='RGBPKY',lqc=(a,b)=>(a.cost??99)-(b.cost??99),lqk=(a,b)=>LQCO.indexOf(a.col[0])-LQCO.indexOf(b.col[0])||a.col.length-b.col.length,lqn=(a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id);
 /* set release order, newest first (TCGplayer's publish order) */
 const RELORDER=['OP-18','EB-05','OP-17','ST-31','ST-32','ST-33','ST-34','ST-35','ST-36','OP-16','ST-30','OP15-EB04','EB-03','OP14-EB04','ST-29','OP-13','PRB-02','ST-22','OP-12','OP-11','ST-23','ST-24','ST-25','ST-26','ST-27','ST-28','EB-02','OP-10','ST-21','OP-09','PRB-01','ST-15','ST-16','ST-17','ST-18','ST-19','ST-20','OP-08','ST-14','OP-07','EB-01','ST-13','OP-06','ST-12','ST-11','OP-05','ST-10','OP-04','ST-08','ST-09','OP-03','ST-07','OP-02','ST-06','ST-05','OP-01','ST-01','ST-02','ST-03','ST-04'];
@@ -584,37 +590,50 @@ let RELR=null;function relRank(c){if(!RELR){RELR={};const bmax={};CARDS.forEach(
 const lqnum=c=>{const m=c.id.match(/-(\d+)/);return m?+m[1]:0};
 const LQSORTS={cost:['cost','Cost',(a,b)=>lqc(a,b)||lqk(a,b)||lqn(a,b)],color:['color','Color',(a,b)=>lqk(a,b)||lqc(a,b)||lqn(a,b)],name:['name','Name',(a,b)=>lqn(a,b)],newest:['newest','Newest',(a,b)=>relRank(a)-relRank(b)||lqnum(b)-lqnum(a)||lqn(a,b)]};
 const artLabel=v=>{if(tcgPid(v))return EXLAB[v]||'TCGplayer version';const vi=VI[v];if(!vi)return '';const base=baseOf(v);if(v===base||v.split('@')[0]===base)return 'Regular';return (EXNAME[v]||(/_r\d/.test(v)?'Reprint':'Alt art'))+' · '+vi[2]};
-function lqOneRow(l,c){const buyL=l.type==='buy',on=!!l.cards[c.id],bq=buyL&&l.cards[c.id]?l.cards[c.id].need:0;
-  return `<div class="lqrow"><img referrerpolicy="no-referrer" loading="lazy" src="${img(c.ver[0][0])}" alt="" onerror="this.style.visibility='hidden'"><span class="mid"><b>${esc(c.name)}</b><span class="hint">${c.id} · ${c.cat}${c.cat==='Leader'?'':' · cost '+(c.cost??'—')}</span></span><button class="av-p ${on&&!buyL?'on':''}" data-act="lqt" data-l="${l.id}" data-id="${c.id}">${buyL?(bq?'＋ ('+bq+')':'＋ Add'):on?'✓ Added':'＋ Add'}</button></div>`}
+function lqOneRow(l,c){
+  const typ=l&&l.type,entry=l&&l.cards[c.id],q=typ==='buy'?(entry&&entry.need)||0:typ==='deck'?entry||0:typ==='wish'?entry||l.cards[c.ver[0][0]]||0:typ==='loop'?entry||0:S.tagTo?(ST.tags[S.tagTo]||[]).includes(c.id):0;
+  const toggle=typ==='wish'||typ==='loop'||!!S.tagTo;
+  return `<div class="lqrow"><img referrerpolicy="no-referrer" loading="lazy" data-act="card" data-id="${c.id}" data-v="${esc(c.ver[0][0])}" src="${img(c.ver[0][0])}" alt="" onerror="this.style.visibility='hidden'"><span class="mid" data-act="card" data-id="${c.id}" data-v="${esc(c.ver[0][0])}"><b>${esc(c.name)}</b><span class="hint">${c.id} · ${colorNames(c)} · ${c.cat}${c.cat==='Leader'?'':' · cost '+(c.cost??'—')}</span></span><button class="av-p ${q?'on':''}" data-act="lqt" data-l="${l?l.id:''}" data-id="${c.id}">${q?(toggle?'✓ Added':'＋ ('+q+')'):'＋ Add'}</button></div>`}
 function lqArtsRow(l,c){const buyL=l.type==='buy',vs=c.ver.filter((v,i,a)=>a.findIndex(x=>x[0].split('@')[0]===v[0].split('@')[0])===i);
   return `<div class="lqarts"><div class="lqah"><span><b>${esc(c.name)}</b> <span class="hint">${c.id} · ${c.cat}${c.cat==='Leader'?'':' · cost '+(c.cost??'—')} · ${vs.length} art${vs.length===1?'':'s'}</span></span><button class="lqpbtn" data-act="tcgall" data-l="${l.id}" data-id="${c.id}">$ Prices</button></div>
   <div class="lqstrip">${vs.map(v=>{const k=v[0],q=buyL?(l.cards[k]?l.cards[k].need:0):l.type==='wish'?(l.cards[k]?1:0):(l.cards[c.id]&&k===c.ver[0][0]?1:0);
     return `<div class="lqa ${q?'on':''}"><button class="lqai" data-act="lqv" data-l="${l.id}" data-k="${esc(k)}" aria-label="Add ${esc(c.name)} ${esc(artLabel(k))}"><img referrerpolicy="no-referrer" loading="lazy" src="${img(k)}" alt="" onerror="this.style.visibility='hidden'"><span class="lqap">${q?(buyL?q:'✓'):'＋'}</span></button><small>${esc(artLabel(k))}</small>${(()=>{const pr=priceOf(k);return pr&&pr.m!=null?`<small class="lqpr">${money(pr.m)}</small>`:''})()}</div>`}).join('')}</div></div>`}
-let ADDTAB='quick',LQQ='',FSINIT=false,FSV='build',FSL=null;
-function loopSearch(lid,tab){LOOPCUR=lid;FSL=lid;const l=listById(lid);LQALL=l.type==='buy'||l.type==='wish';LQART=l.type==='buy'||l.type==='wish';LQCOL=[];LQCOST=[];LQQ='';FSINIT=false;FSV='build';BF.stage='builds';
-  const tabs=[['quick','Quick search'],['full','Full search']].concat(l.type==='buy'?[['decks','From decks']]:[]);
-  sheet('Add cards to “'+l.name+'”',`<div class="seg addtabs" id="addtabs">${tabs.map(t=>`<button data-act="lqtab" data-l="${lid}" data-v="${t[0]}">${t[1]}</button>`).join('')}</div><div id="lqbody"></div>`,'lq');
-  addTab(lid,tab||'quick')}
-function addTab(lid,t){ADDTAB=t;document.querySelectorAll('#addtabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===t));const B=$('#lqbody');if(!B)return;
-  if(t==='quick'){B.innerHTML=`<label class="inp plain"><span>🔍</span><input id="lqs" value="${esc(LQQ)}" placeholder="Name, card number (OP05-060) or effect…" autocomplete="off" autocapitalize="off"></label><div id="lqf">${lqFiltHTML()}</div><div class="lqctl"><div class="seg mini"><button data-act="lqleg" data-v="1" class="${LQALL?'':'on'}">Legal</button><button data-act="lqleg" data-v="0" class="${LQALL?'on':''}">All</button></div><div class="seg mini"><button data-act="lqart" data-v="0" class="${LQART?'':'on'}">1 art</button><button data-act="lqart" data-v="1" class="${LQART?'on':''}">All arts</button></div><label class="dd lqsort mini"><b id="lqsortl">${LQSORTS[LQSORT][1]}</b><i>▾</i><select data-lqsort="1" aria-label="Sort by">${Object.values(LQSORTS).map(x=>`<option value="${x[0]}" ${x[0]===LQSORT?'selected':''}>${x[1]}</option>`).join('')}</select></label><button class="lqdir mini" id="lqdir" data-act="lqdir" aria-label="${lqDirLabel()}" title="${lqDirLabel()}">${lqDirArrow()}</button></div>${PRICES?'':`<button class="link" data-act="tcgloadq" data-l="${lid}" style="margin-top:8px">Show TCGplayer prices</button>`}<div class="hint" id="lqc" style="margin:8px 2px"></div><div id="lqr"></div>`;lqPaint(lid);setTimeout(()=>{const i=$('#lqs');i&&i.focus()},60)}
-  else if(t==='full'){if(!FSINIT)fsInit(lid);FSV==='res'?fsResults(lid):fsBuilder(lid)}
-  else{B.innerHTML=BF.stage==='pick'?bfPickHTML(lid):BF.stage==='ov'?bfOvHTML(lid):bfDecksHTML(lid)}}
-/* full search, inside the same window */
-function fsInit(lid){const l=listById(lid),cs=LQCOST.slice().sort((a,b)=>a-b);FSINIT=true;FSV='build';
-  setSearch({addTo:lid,legal:l.type==='buy'||l.type==='wish'?!LQALL:true,versions:l.type==='buy'||l.type==='wish',colors:LQCOL.length?LQCOL.slice():lockCols(lid,null),cost:cs.length?[cs[0],cs[cs.length-1]]:[0,10],q:'',gi:0,groups:[{terms:LQQ.trim()?[{k:'nameinc',v:LQQ.trim()}]:[],mode:'and'}]})}
-function fsBuilder(lid){FSV='build';const B=$('#lqbody');B.innerHTML=`<div id="sbody">${searchBody()}</div><button class="btn mt" id="showbtn" data-act="fsshow" data-l="${lid}">Show ${runSearch(S).length.toLocaleString()} cards</button>`}
-function fsResults(lid){FSV='res';S.tab='all';const B=$('#lqbody');const r=resultsInner();
-  B.innerHTML=`<div class="fshead"><button class="link" data-act="fsedit" data-l="${lid}">‹ Edit search</button><span class="hint">${esc(readsAs(S))}</span></div><div style="margin:8px 0">${resToggles()}</div><div id="fsres"><div id="rows"></div><div class="more" id="more"></div></div>`;
-  SHOWN=60;paintRows($('#fsres'))}
+let ADDTAB='quick',FSV='build',FSL=null;
+function defaultSearchMode(l){return l&&l.type==='deck'?'full':'quick'}
+function searchDefaults(l,tagTo){return {addTo:l?l.id:null,tagTo:tagTo||null,legal:!(l&&(l.type==='buy'||l.type==='wish')),versions:false,colors:lockCols(l?l.id:null,tagTo)}}
+function loopSearch(lid,tab,tagTo,seed){
+  const l=lid?listById(lid):null;if(lid&&!l)return;
+  closeSheet('lq');SEARCH_SESSION={S,VIEW,PTGT,CUR,SHOWN,CURCARD,CARDSEQ,CSI};
+  FSL=lid||null;if(l)LOOPCUR=lid;
+  setSearch({...searchDefaults(l,tagTo),...(seed||{})});
+  if(!Array.isArray(S.quickCosts))S.quickCosts=[];
+  PTGT=lid||'';
+  VIEW=defaultSearchMode(l)==='full'?'grid':'list';LQSHOWN=60;FSV='build';BF.stage='builds';
+  const tabs=[['quick','Quick search'],['full','Full search']].concat(l&&l.type==='buy'?[['decks','From decks']]:[]);
+  sheet(l?'Add cards to “'+l.name+'”':tagTo?'Find cards to tag':'Search cards',`<div class="seg addtabs" id="addtabs">${tabs.map(t=>`<button data-act="lqtab" data-l="${lid||''}" data-v="${t[0]}">${t[1]}</button>`).join('')}</div><div id="lqbody"></div>`,'lq');
+  addTab(lid,tab||defaultSearchMode(l))
+}
+function addTab(lid,t){
+  ADDTAB=t;document.querySelectorAll('#addtabs button').forEach(b=>b.classList.toggle('on',b.dataset.v===t));const B=$('#lqbody');if(!B)return;
+  const l=lid?listById(lid):null;
+  if(t==='quick'){
+    B.innerHTML=`<label class="inp plain"><span>🔍</span><input id="lqs" value="${esc(S.quick||'')}" placeholder="Name, color, card number or effect…" autocomplete="off" autocapitalize="off"></label><div id="lqf">${lqFiltHTML()}</div><div class="lqctl"><div class="seg mini"><button data-act="lqleg" data-v="1" class="${S.legal?'on':''}">Legal</button><button data-act="lqleg" data-v="0" class="${S.legal?'':'on'}">All</button></div>${l&&(l.type==='buy'||l.type==='wish'||l.type==='loop')?`<div class="seg mini"><button data-act="lqart" data-v="0" class="${S.versions?'':'on'}">1 art</button><button data-act="lqart" data-v="1" class="${S.versions?'on':''}">All arts</button></div>`:''}<label class="dd lqsort mini"><b id="lqsortl">${LQSORTS[LQSORT][1]}</b><i>▾</i><select data-lqsort="1" aria-label="Sort by">${Object.values(LQSORTS).map(x=>`<option value="${x[0]}" ${x[0]===LQSORT?'selected':''}>${x[1]}</option>`).join('')}</select></label><button class="lqdir mini" id="lqdir" data-act="lqdir" aria-label="${lqDirLabel()}" title="${lqDirLabel()}">${lqDirArrow()}</button></div>${l&&(l.type==='buy'||l.type==='wish')&&!PRICES?`<button class="link" data-act="tcgloadq" data-l="${lid}" style="margin-top:8px">Show TCGplayer prices</button>`:''}<div class="hint" id="lqsummary" style="margin:8px 2px"></div><div class="hint" id="lqc" style="margin:8px 2px"></div><div id="lqr"></div>`;
+    lqPaint(lid)
+  }else if(t==='full'){FSV==='res'?fsResults(lid):FSV==='adv'?fsAdvanced(lid):fsBuilder(lid)}
+  else if(l&&l.type==='buy'){B.innerHTML=BF.stage==='pick'?bfPickHTML(lid):BF.stage==='ov'?bfOvHTML(lid):bfDecksHTML(lid)}
+}
+function fsBuilder(lid){FSV='build';const B=$('#lqbody');if(!B)return;B.innerHTML=`<div class="c"><button class="link" data-act="fsadv">Advanced search ›</button></div><div id="sbody">${searchBody()}</div><button class="btn mt" id="showbtn" data-act="fsshow" data-l="${lid||''}">Show ${runSearch(S).length.toLocaleString()} cards</button>`}
+function fsAdvanced(lid){FSV='adv';const B=$('#lqbody');if(!B)return;B.innerHTML=`<button class="link" data-act="fsedit" data-l="${lid||''}">‹ Full search</button><div id="advbody">${advBody()}</div><button class="btn mt" id="showbtn" data-act="fsshow" data-l="${lid||''}">Show ${runSearch(S).length.toLocaleString()} cards</button>`}
+function fsResults(lid){FSV='res';const B=$('#lqbody');if(!B)return;const r=resultsInner();
+  B.innerHTML=`<div class="fshead"><button class="link" data-act="fsedit" data-l="${lid||''}">‹ Edit search</button><button class="link" data-act="fsadv">Advanced ›</button></div><div class="hint">${esc(readsAs(S))}</div><div class="seg mt"><button class="${VIEW==='grid'?'on':''}" data-act="view" data-v="grid">Cards</button><button class="${VIEW==='list'?'on':''}" data-act="view" data-v="list">List</button></div><div style="margin:8px 0">${resToggles()}</div><div id="fsres"><div id="tabs">${r.tabs}</div><div id="rows"></div><div class="more" id="more"></div></div>`;
+  SHOWN=60;paintRows($('#fsres'))
+}
 function lqPaint(lid){
-  const l=listById(lid),inp=$('#lqs');if(!l||!inp)return;const q=inp.value.trim(),nq=norm(q),pq=pn(q).trim();
-  const buyL=l.type==='buy',n=Object.keys(l.cards).length;$('#lqc').textContent=n+' card'+(n===1?'':'s')+(buyL?' on this list':' in this loop');
-  let res=[];
-  const filt=LQCOL.length||LQCOST.length;
-  if(nq||pq||filt){
-    const ql=q.toLowerCase();
-    res=CARDS.filter(c=>c.cat!=='Leader'&&(LQALL||legal(c))&&lqOK(c)&&(!(nq||pq)||c.n.includes(nq)||c.an.some(a=>a.includes(nq))||c.id.toLowerCase().includes(ql)));
-    if(res.length<15&&pq.length>2){const seen=new Set(res);res=res.concat(CARDS.filter(c=>c.cat!=='Leader'&&!seen.has(c)&&(LQALL||legal(c))&&lqOK(c)&&(c.pe+c.pt).includes(' '+pq+' ')).slice(0,30))}
-    res.sort((a,b)=>LQDIR*LQSORTS[LQSORT][2](a,b));
-    window._lqn=res.length;res=res.slice(0,60)}
-  $('#lqr').innerHTML=res.length?res.map(c=>LQART?lqArtsRow(l,c):lqOneRow(l,c)).join(''):`<div class="empty">${nq||pq?'No cards found.':'Type a name, a card number or effect text — or pick a color or cost.'}</div>`;if((window._lqn||0)>60)$('#lqr').insertAdjacentHTML('beforeend',`<div class="hint c" style="margin:10px">Showing 60 of ${window._lqn}. Type a name or pick more filters to narrow it.</div>`);window._lqn=0}
+  const l=lid?listById(lid):null,inp=$('#lqs');if(!inp||!$('#lqr'))return;
+  const results=runSearch(S).sort((a,b)=>LQDIR*LQSORTS[LQSORT][2](a,b));
+  $('#lqsummary').textContent=readsAs(S);
+  $('#lqc').textContent=results.length.toLocaleString()+' matching cards'+(l?' · '+listCount(l)+' in '+l.name:'');
+  const arts=!!(l&&S.versions&&['buy','wish','loop'].includes(l.type));
+  $('#lqr').innerHTML=results.length?results.slice(0,LQSHOWN).map(c=>arts?lqArtsRow(l,c):lqOneRow(l,c)).join(''):'<div class="empty">No cards found. Try changing your search or filters.</div>';
+  if(results.length>LQSHOWN)$('#lqr').insertAdjacentHTML('beforeend',`<button class="btn sec mt" data-act="lqmore">Show more (${(results.length-LQSHOWN).toLocaleString()} left)</button>`)
+}

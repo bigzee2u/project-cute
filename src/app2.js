@@ -57,8 +57,8 @@ function addBanner(){
 /* ---------- Search ---------- */
 function dotsHTML(){return `<div class="dots">`+Object.keys(HEX).map(k=>`<button class="dot ${S.colors.includes(k)?'on':''}" style="--c:${HEX[k]}" data-act="color" data-k="${k}" aria-label="${CNAME[k]}">${S.colors.includes(k)?'✓':''}</button>`).join('')+`</div>`}
 function ddsHTML(){
-  const cl=(S.cost[0]>0||S.cost[1]<10),pw=!!S.power,ct=S.counter!=='any';
-  const cs=cl?'Cost '+(S.cost[0]===S.cost[1]?S.cost[0]:S.cost[0]+'–'+S.cost[1]):'Cost';
+  const cl=(S.cost[0]>0||S.cost[1]<10||(S.quickCosts||[]).length),pw=!!S.power,ct=S.counter!=='any';
+  const cs=(S.quickCosts||[]).length?'Cost '+S.quickCosts.slice().sort((a,b)=>a-b).join(', '):cl?'Cost '+(S.cost[0]===S.cost[1]?S.cost[0]:S.cost[0]+'–'+S.cost[1]):'Cost';
   const ps=pw?'Power '+(S.power[0]/1000)+'k'+(S.power[0]===S.power[1]?'':'–'+S.power[1]/1000+'k'):'Power';
   const ks=ct?'Counter '+(S.counter||'none'):'Counter';
   return `<div class="dds"><button class="dd ${cl?'on':''}" data-act="panel" data-k="cost">${cs}<i>▾</i></button><button class="dd ${pw?'on':''}" data-act="panel" data-k="power">${ps}<i>▾</i></button>
@@ -74,7 +74,7 @@ function rangeSheet(k){
 function termsBox(){
   return S.groups.map((g,gi)=>{
     const tm=g.terms.map((t,i)=>(i?`<button class="word" data-act="mode" data-g="${gi}">${g.mode}</button>`:'')+`<span class="term tk"><span>${termLabel(t)}:</span><b>${esc(termVal(t))}</b><button data-act="rm" data-g="${gi}" data-i="${i}" aria-label="Remove ${esc(termVal(t))}">×</button></span>`).join('');
-    return `<div class="box"><b style="font-size:15px">${gi?'Or else search for':'Search for'}</b><div class="inp tf"><span>🔍</span>${tm}<input data-in="q" data-g="${gi}" placeholder="${g.terms.length?'Add another…':'Name, type, ability, card text…'}" autocomplete="off" autocapitalize="off" value="${gi===S.gi?esc(S.q):''}"></div><div data-sug="${gi}"></div>
+    return `<div class="box"><b style="font-size:15px">${gi?'Or else search for':'Search for'}</b><div class="inp tf"><span>🔍</span>${tm}<input data-in="q" data-g="${gi}" placeholder="${g.terms.length?'Add another…':'Name, color, type, ability, card text…'}" autocomplete="off" autocapitalize="off" value="${gi===S.gi?esc(S.q):''}"></div><div data-sug="${gi}"></div>
     ${g.terms.length>1?'<span class="hint">Tap “'+g.mode+'” to switch it to “'+(g.mode==='or'?'and':'or')+'”.</span>':''}</div>`}).join('')}
 function sugHTML(q,gi){
   const sg=suggest(q);if(!q.trim()||!sg.length)return'';
@@ -82,11 +82,11 @@ function sugHTML(q,gi){
 function searchBody(){
   const n=runSearch(S).length;
   return `${dotsHTML()}<div class="mt">${ddsHTML()}</div><div class="seg mt"><button class="${S.legal?'':'on'}" data-act="legal" data-v="0">All cards</button><button class="${S.legal?'on':''}" data-act="legal" data-v="1">Legal cards</button></div>
-  ${termsBox()}<button class="btn line mt" data-act="addgroup" style="height:46px;font-size:15px">+ Add another type of card</button>
+  ${S.quick?`<div class="terms mt"><span class="term"><span>Quick search:</span><b>${esc(S.quick)}</b><button data-act="qclear" aria-label="Clear quick search">×</button></span></div>`:''}${termsBox()}<button class="btn line mt" data-act="addgroup" style="height:46px;font-size:15px">+ Add another type of card</button>
   <div class="reads"><small>Reads as</small><b>${esc(readsAs(S))}</b></div>
   <div class="hint mt" id="count">${n.toLocaleString()} cards match</div>`}
 SCREENS.search=()=>`<div class="top"><button class="back" data-act="back">‹</button><h1>Search${S.addTo?' · adding':''}</h1><button class="link" data-act="adv">Advanced search ›</button></div>
-  ${addBanner()}
+  ${addBanner()}<div class="pad mt"><div class="seg"><button data-act="openquick">Quick search</button><button class="on">Full search</button></div></div>
   <div class="pad" id="sbody" style="margin-top:14px">${searchBody()}</div><div class="grow"></div>
   <div class="foot"><button class="btn" data-act="show" id="showbtn">Show ${runSearch(S).length.toLocaleString()} cards</button></div>`;
 /* ---------- Results ---------- */
@@ -110,7 +110,7 @@ function rowHTML(x){
   return `<div class="row"><span class="bar" style="background:${HEX[cs]||'#999'}"></span><img referrerpolicy="no-referrer" class="thumb" loading="lazy" src="${img(x.v)}" alt="" onerror="this.style.visibility='hidden'"><div class="mid" data-act="card" data-id="${c.id}" data-v="${x.v}"><span class="nm">${esc(c.name)}</span><span class="sub">${c.id} · ${c.cat}${c.cost!=null?' · cost '+c.cost:''}${c.power?' · '+c.power:''}${x.vl?' · '+esc(x.vl):''}</span>${w?`<span class="sub" style="color:var(--accent2)">${esc(w)}</span>`:''}</div>
   <button class="plus ${nn?'n':''}" data-act="plus" data-id="${c.id}" data-v="${x.v}" aria-label="Add">${nn||'+'}</button></div>`}
 
-let VIEW='grid';
+let VIEW='list';
 const bandBg=c=>{const k=c.col.split('');return k.length>1?`linear-gradient(110deg,${HEX[k[0]]} 0 50%,${HEX[k[1]]} 50% 100%)`:(HEX[k[0]]||'#999')};
 function tileHTML2(x){
   const c=x.c;
@@ -154,7 +154,7 @@ SCREENS.results=()=>{
   const VL=(()=>{const L=S.addTo&&listById(S.addTo);if(!L||L.archived)return '';const n=Object.values(L.cards||{}).reduce((a,b)=>a+(typeof b==='number'?b:(b&&b.need)||0),0);const w={deck:'deck',loop:'loop',buy:'buy list',wish:'wish list'}[L.type]||'list';return `<button class="btn small vlbtn" data-act="viewlist" data-id="${L.id}">← View ${w}${L.type==='deck'?` <span>${n}/50</span>`:''}</button>`})();
   const EB=`<button class="btn line small" data-act="edit">Edit search ▾</button>`;
   return `<div class="top"><button class="back" data-act="back">‹</button><h1>Results</h1>${VL||EB}</div>${VL?`<div class="pad" style="display:flex;justify-content:flex-end;margin-top:8px">${EB}</div>`:''}
-  <div class="pad" style="text-align:right;margin-top:4px"><button class="link" data-act="adv">Advanced search ›</button></div>
+  <div class="pad mt"><div class="seg"><button data-act="openquick">Quick search</button><button class="on">Full search</button></div></div><div class="pad" style="text-align:right;margin-top:4px"><button class="link" data-act="adv">Advanced search ›</button></div>
   <div class="pad" style="margin-top:10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;color:#424245"><span>${esc(readsAs({...S,groups:[]}))}${sum?' ·':''}</span>${sum}</div>
   ${S.tagTo?`<div class="mode">Tagging to <b>${esc(BY[S.tagTo].name)}</b> — tap + to tag or untag.</div>`:''}${S.addTo?`<div class="mode">Adding to <b>${esc((ST.lists.find(l=>l.id===S.addTo)||{}).name||'')}</b> — tap + to add a copy.</div>`:''}
   <div class="pad" style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px"><label class="dd" style="flex:1;max-width:210px;position:relative;margin:0;height:40px"><span style="font-size:13px;color:var(--muted)">Sort:</span> ${esc((SORTS.find(x=>x[0]===((ST.sort)||'cost'))||SORTS[0])[1])}<i>▾</i><select data-sort="1">${SORTS.map(x=>`<option value="${x[0]}" ${x[0]===((ST.sort)||'cost')?'selected':''}>${x[1]}</option>`).join('')}</select></label><div class="seg" style="width:150px"><button class="${VIEW==='grid'?'on':''}" data-act="view" data-v="grid">Cards</button><button class="${VIEW==='list'?'on':''}" data-act="view" data-v="list">List</button></div></div>
@@ -189,6 +189,7 @@ function numState(k){
   const o=S.x.ops[k];if(o){const q=ropt(o.op,o.a,o.b,mx);if(q[0]===r[0]&&q[1]===r[1])return o}
   if(r[0]===r[1])return{op:'eq',a:r[0]};if(r[1]>=mx)return{op:'ge',a:r[0]};if(r[0]===0)return{op:'le',a:r[1]};return{op:'bt',a:r[0],b:r[1]}}
 function setNum(k,op,a,b){
+  if(k==='cost')S.quickCosts=[];
   const mx=k==='cost'?10:13000;
   if(op==='any'){if(k==='cost')S.cost=[0,10];else S.power=null;delete S.x.ops[k];return}
   const q=ropt(op,a,b,mx);S.x.ops[k]={op,a,b};if(k==='cost')S.cost=q;else S.power=q}
@@ -243,7 +244,7 @@ function advBody(){
   ${x.not.length?`<div class="terms mt">${x.not.map((t,i)=>termChip(t,`data-act="avnrm" data-i="${i}"`)).join('')}</div>`:''}</div>
   <div class="av-sec"><h3 class="av-h">Legality &amp; versions</h3><div class="seg"><button class="${S.legal?'':'on'}" data-act="legal" data-v="0">All cards</button><button class="${S.legal?'on':''}" data-act="legal" data-v="1">Legal cards</button></div>
   <div class="seg mt"><button class="${S.versions?'on':''}" data-act="vers" data-v="1">All versions</button><button class="${S.versions?'':'on'}" data-act="vers" data-v="0">One per card</button></div></div>
-  <details class="av-det av-sec"><summary>Type it instead</summary><p class="av-sub" style="margin-top:8px">Shortcuts: <b>type:</b>rev army · <b>has:</b>banish · <b>effect:</b>"K.O." · <b>trigger:</b>"draw" · <b>name:</b>nami · <b>does:</b>draw · <b>power:</b>&gt;=5000 · <b>cost:</b>1-3 · <b>counter:</b>2000 · <b>set:</b>op-05 · <b>rarity:</b>sr · <b>-has:</b>blocker (leave out) · colors by name</p>
+  <details class="av-det av-sec"><summary>Type it instead</summary><p class="av-sub" style="margin-top:8px">Shortcuts: <b>type:</b>rev army · <b>has:</b>banish · <b>effect:</b>"K.O." · <b>trigger:</b>"draw" · <b>name:</b>nami · <b>does:</b>draw · <b>power:</b>&gt;=5000 · <b>cost:</b>1-3 · <b>counter:</b>2000 · <b>set:</b>op-05 · <b>rarity:</b>sr · <b>-has:</b>blocker (leave out) · <b>color:</b>yellow · colors by name</p>
   <div class="av-add"><label class="inp"><input id="avtyped" placeholder='effect:"on k.o." -has:blocker power:>=5000' value="${esc(ADV.typed)}" autocomplete="off" autocapitalize="off"></label><button class="btn sec" data-act="avtype" style="width:auto;padding:0 18px">Apply</button></div></details>
   <div class="c mt"><button class="link" data-act="avclear">Clear everything</button></div>`}
 function range(v){
@@ -262,7 +263,8 @@ function applyTyped(txt){
       const find=list=>list.find(x=>norm(x)===nv)||list.find(x=>norm(x).startsWith(nv));
       let t=null;
       if(key==='type'){const v=find(TYPES);t=v&&{k:'type',v}}
-      else if(key==='has'){const v=find(HAS);t=v&&{k:'has',v}}
+      else if(key==='color'||key==='colour'){const k=colorCode(val);t=k&&{k:'color',v:CNAME[k]}}
+       else if(key==='has'){const v=find(HAS);t=v&&{k:'has',v}}
       else if(key==='attr'||key==='attribute'){const v=find(ATTRS);t=v&&{k:'attr',v}}
       else if(key==='card'||key==='kind'){const v=find(CTYPES);t=v&&{k:'ctype',v}}
       else if(key==='text'||key==='effect'||key==='trigger'||key==='name')t={k:'text',v:val,w:{text:'any',effect:'eff',trigger:'trg',name:'name'}[key],m:'phrase'};
@@ -274,10 +276,10 @@ function applyTyped(txt){
       else if(key==='counter'){const r=range(val);if(r&&r[0]===r[1]&&[0,1000,2000].includes(r[0])){S.counter=r[0];continue}}
       if(t)put(t,neg);else bad.push(m[0])}
     else if(m[6])put({k:'text',v:m[6],w:'any',m:'phrase'});
-    else if(m[8]){const w=m[8];const col=Object.entries(CNAME).find(([k,n])=>n.toLowerCase()===w.toLowerCase());if(col){if(!S.colors.includes(col[0]))S.colors.push(col[0])}else put({k:'nameinc',v:w.replace(/^-/,'')},w.startsWith('-'))}}
+    else if(m[8]){const w=m[8];const col=Object.entries(CNAME).find(([k,n])=>n.toLowerCase()===w.toLowerCase());if(col){put({k:'color',v:col[1]})}else put({k:'nameinc',v:w.replace(/^-/,'')},w.startsWith('-'))}}
   if(sawOr)S.groups[0].mode='or';
   return bad}
 SCREENS.adv=()=>`<div class="top"><button class="back" data-act="back">‹</button><h1>Advanced</h1><button class="link" data-act="simple">Simple ›</button></div>
   <div class="pad" id="advbody" style="margin-top:12px">${advBody()}</div>
   <div class="grow"></div><div class="foot"><button class="btn" data-act="advshow" id="showbtn">Show ${runSearch(S).length.toLocaleString()} cards</button></div>`;
-function advPaint(){const ab=$('#advbody');if(!ab)return;const ae=document.activeElement;const id=ae&&ae.id;ab.innerHTML=advBody();if(id&&/^av(q|nq|typed)$/.test(id)){const e=$('#'+id);if(e){e.focus();try{e.setSelectionRange(e.value.length,e.value.length)}catch(x){}}}}
+function advPaint(){const ab=$('#advbody',$('#lqbody')||document);if(!ab)return;const ae=document.activeElement;const id=ae&&ae.id;ab.innerHTML=advBody();if(id&&/^av(q|nq|typed)$/.test(id)){const e=$('#'+id);if(e){e.focus();try{e.setSelectionRange(e.value.length,e.value.length)}catch(x){}}}}

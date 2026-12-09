@@ -18,6 +18,39 @@ const IMG_BASE='https://ebsgqefxokkgihfjrvvh.supabase.co/functions/v1/card-img?i
 const img=v=>{const p=tcgPid(v);return p?`https://tcgplayer-cdn.tcgplayer.com/product/${p}_200w.jpg`:IMG_BASE+encodeURIComponent(String(v).split('@')[0])};
 const tcg=c=>'https://www.tcgplayer.com/search/one-piece-card-game/product?q='+encodeURIComponent(c.name+' '+c.id)+'&view=grid';
 const colorNames=c=>c.col.split('').map(x=>CNAME[x]).join(' · ');
+const COLOR_NAMES=Object.values(CNAME);
+const colorCode=v=>Object.keys(CNAME).find(k=>CNAME[k].toLowerCase()===String(v).trim().toLowerCase()||k===String(v).trim().toUpperCase());
+function quickParts(raw){
+  const q=String(raw||'').trim(),colors=[];
+  if(!q)return {colors,text:'',scope:'any',anyColor:false};
+  const explicit=q.match(/^(name|text|effect|trigger|type|has|id):\s*(.+)$/i);
+  if(explicit)return {colors,text:explicit[2].replace(/^"|"$/g,''),scope:explicit[1].toLowerCase(),anyColor:false};
+  const exact=COLOR_NAMES.find(n=>n.toLowerCase()===q.toLowerCase());
+  if(exact)return {colors:[colorCode(exact)],text:'',scope:'any',anyColor:false};
+  const named=TYPES.some(t=>norm(t)===norm(q))||CARDS.some(c=>c.n===norm(q));
+  if(named)return {colors,text:q,scope:'any',anyColor:false};
+  const anyColor=/\bor\b/i.test(q);
+  let rest=q.replace(/\bcolou?r\s*:\s*(red|blue|green|purple|yellow|black|[RBGPYK])\b/gi,(_,v)=>{const k=colorCode(v);if(k)colors.push(k);return ' '});
+  rest=rest.replace(/\b(red|blue|green|purple|yellow|black)\b/gi,(_,v)=>{colors.push(colorCode(v));return ' '});
+  if(colors.length)rest=rest.replace(/\b(?:and|or)\b/gi,' ').replace(/[,+/]+/g,' ');
+  return {colors:[...new Set(colors)],text:rest.trim().replace(/\s+/g,' '),scope:'any',anyColor};
+}
+function quickTextHit(c,q,scope='any'){
+  const n=norm(q),p=pn(q);if(!n)return true;
+  const name=c.n.includes(n)||c.an.some(a=>a.includes(n));
+  const id=norm(c.id).includes(n);
+  const type=c.types.some(t=>norm(t).includes(n));
+  const has=c.has.some(h=>norm(h)===n);
+  if(scope==='name')return name;if(scope==='id')return id;if(scope==='type')return type;
+  if(scope==='has')return has;if(scope==='effect')return c.pe.includes(p);if(scope==='trigger')return c.pt.includes(p);
+  if(scope==='text')return c.pe.includes(p)||c.pt.includes(p);
+  if(HAS.some(h=>norm(h)===n))return has;
+  return name||id||type||has||c.pe.includes(p)||c.pt.includes(p);
+}
+function quickMatch(c,p){
+  if(p.colors.length&&!(p.anyColor?p.colors.some(k=>c.col.includes(k)):p.colors.every(k=>c.col.includes(k))))return false;
+  return quickTextHit(c,p.text,p.scope);
+}
 /* catalog for suggestions */
 const TYPES=[...new Set(CARDS.flatMap(c=>c.types))].sort();
 const ATTRS=[...new Set(CARDS.flatMap(c=>c.attrs))].sort();
@@ -32,7 +65,7 @@ const uid=()=>Math.random().toString(36).slice(2,9);
 const today=()=>new Date().toLocaleDateString('en-US',{month:'short',day:'numeric'});
 /* search state */
 const newX=()=>({ctypes:[],attrs:[],cmode:'any',dual:'any',trig:'any',sets:[],rars:[],not:[],ops:{}});
-const newS=()=>({colors:[],cost:[0,10],power:null,counter:'any',legal:true,versions:false,groups:[{terms:[],mode:'and'}],q:'',nameQ:'',addTo:null,tab:'all',x:newX()});
+const newS=()=>({colors:[],cost:[0,10],power:null,counter:'any',legal:true,versions:false,groups:[{terms:[],mode:'and'}],q:'',nameQ:'',quick:'',quickCosts:[],addTo:null,tagTo:null,tab:'all',x:newX()});
 const hasX=s=>{const x=s.x;return !!x&&(x.ctypes.length||x.attrs.length||x.cmode!=='any'||x.dual!=='any'||x.trig!=='any'||x.sets.length||x.rars.length||x.not.length)};
 const RARS=[['Common','C'],['Uncommon','UC'],['Rare','R'],['SuperRare','SR'],['SecretRare','SEC'],['Special','SP'],['TreasureRare','TR'],['Promo','P'],['Leader','L']];
 const SETS=[...new Set(CARDS.flatMap(c=>c.ver.map(v=>v[2])))].sort((a,b)=>{const k=x=>(/^OP-/.test(x)?0:/^EB/.test(x)?1:/^ST-/.test(x)?2:/^PRB/.test(x)?3:4)+x.replace(/\D/g,'').padStart(3,'0');return k(a)<k(b)?-1:1});
@@ -41,7 +74,7 @@ const FX=[['draw','Draws cards',/draw \d+ cards?/i],['search','Looks at the top 
 const FXBY=Object.fromEntries(FX.map(f=>[f[0],f]));
 let S=newS();
 const WL={any:'Text',eff:'Effect text',trg:'Trigger text',name:'Name',type:'Type line'};
-const termLabel=t=>t.k==='text'?(WL[t.w||'any']+({all:' has all of',anyw:' has any of'}[t.m]||' includes')):t.k==='mention'?({eff:'Effect mentions',trg:'Trigger mentions'}[t.w]||'Text mentions'):t.k==='fx'?({eff:'Effect does',trg:'Trigger does'}[t.w]||'Card does'):({name:'Name',type:'Type',has:'Has',attr:'Attribute',ctype:'Card type',nameinc:'Name includes'}[t.k]);
+const termLabel=t=>t.k==='text'?(WL[t.w||'any']+({all:' has all of',anyw:' has any of'}[t.m]||' includes')):t.k==='mention'?({eff:'Effect mentions',trg:'Trigger mentions'}[t.w]||'Text mentions'):t.k==='fx'?({eff:'Effect does',trg:'Trigger does'}[t.w]||'Card does'):({name:'Name',type:'Type',has:'Has',attr:'Attribute',ctype:'Card type',color:'Color',nameinc:'Name includes'}[t.k]);
 const termVal=t=>(t.k==='text'||t.k==='nameinc')?'“'+t.v+'”':t.k==='mention'?'['+t.v+']':t.k==='fx'?(FXBY[t.v]||[0,t.v])[1]:t.v;
 function textHit(c,t){
   const w=t.w||'any',m=t.m||'phrase',v=t.v;
@@ -63,20 +96,23 @@ function termTest(t,c){
     case 'has':return c.has.includes(v);
     case 'attr':return c.attrs.includes(v);
     case 'ctype':return c.cat===v;
+    case 'color':{const k=colorCode(v);return !!k&&c.col.includes(k)}
     case 'mention':return fields(c,t.w).some(f=>f.includes('['+v+']'));
     case 'fx':{const f=FXBY[v];return !!f&&fields(c,t.w).some(x=>f[2].test(x))}
     case 'text':return textHit(c,t);
     case 'nameinc':return c.n.includes(q)||c.an.some(a=>a.includes(q));
     case 'neg':return !termTest(t.of,c);
   }return false}
-function baseFilter(c,s){
+function baseFilter(c,s,qp){
+  if(s.quick&& !quickMatch(c,qp||quickParts(s.quick)))return false;
+  if(s.quickCosts&&s.quickCosts.length&&(c.cost==null||!s.quickCosts.includes(Math.min(10,c.cost))))return false;
   if(s.colors.length&&!c.col.split('').some(x=>s.colors.includes(x)))return false;
   if(s.legal&&!legal(c))return false;
   if(s.cost[0]>0||s.cost[1]<10){if(c.cost==null||c.cost<s.cost[0]||c.cost>s.cost[1])return false}
   if(s.power){if(c.power==null||c.power<s.power[0]||c.power>s.power[1])return false}
   if(s.counter!=='any'){if(s.counter===0?(c.counter||0)!==0:c.counter!==s.counter)return false}
   if(s.nameQ){const q=norm(s.nameQ);if(!(c.n.includes(q)||c.an.some(a=>a.includes(q))))return false}
-  if(s.addTo){const L=ST.lists.find(l=>l.id===s.addTo);if(L&&L.type==='deck'&&c.cat==='Leader')return false}
+  if(s.addTo){const L=ST.lists.find(l=>l.id===s.addTo);if(L&&L.type==='deck'){const leader=BY[L.leader];if(c.cat==='Leader'||(leader&&![...c.col].every(k=>leader.col.includes(k))))return false}}
   const x=s.x;if(x&&hasX(s)){
     if(x.ctypes.length&&!x.ctypes.includes(c.cat))return false;
     if(x.attrs.length&&!c.attrs.some(a=>x.attrs.includes(a)))return false;
@@ -103,10 +139,10 @@ function sortCards(list){
   const cmp={colorcost:[cc,co],cost:[co,cc],powerup:[pw(1),cc,co],powerdn:[pw(-1),cc,co]}[mode]||[cc,co];
   return list.slice().sort((a,b)=>{for(const f of cmp){const d=f(a,b);if(d)return d}return nm(a,b)})}
 function runSearch(s){
-  const used=s.groups.filter(g=>g.terms.length);
+  const used=s.groups.filter(g=>g.terms.length),qp=s.quick?quickParts(s.quick):null;
   const out=[];
   for(const c of CARDS){
-    if(!baseFilter(c,s))continue;
+    if(!baseFilter(c,s,qp))continue;
     if(used.length&&!used.some(g=>groupTest(g,c)))continue;
     out.push(c)}
   return sortCards(out)}
@@ -118,6 +154,8 @@ function expand(list,s){
 function readsAs(s){
   const parts=[];
   if(s.colors.length)parts.push(s.colors.map(x=>CNAME[x]).join(' or '));
+  if(s.quick)parts.push('quick search: “'+s.quick+'”');
+  if(s.quickCosts&&s.quickCosts.length)parts.push('cost '+s.quickCosts.slice().sort((a,b)=>a-b).join(' or '));
   parts.push(s.legal?'Legal cards':'All cards');
   if(s.cost[0]>0||s.cost[1]<10)parts.push('cost '+(s.cost[0]===s.cost[1]?s.cost[0]:s.cost[0]+'–'+s.cost[1]));
   if(s.power)parts.push('power '+(s.power[0]===s.power[1]?s.power[0]:s.power[0]+'–'+s.power[1]));
@@ -142,6 +180,10 @@ function suggest(q){
   const m=(l,nl)=>{const lw=l.toLowerCase().split(/[\s:.]+/);if(w.every(x=>lw.some(y=>y.startsWith(x))))return true;
     nl=nl||norm(l);return nq.length>=3?nl.includes(nq):nl.startsWith(nq)};
   const out=[];
+  const cq=q.trim().replace(/^colou?r\s*:\s*/i,'');
+  const cm=COLOR_NAMES.filter(n=>n.toLowerCase().startsWith(cq.toLowerCase()));
+  if(cq&&cm.length)out.push({h:'Color',items:cm.map(v=>({k:'color',v}))});
+  if(/^colou?r\s*:/i.test(q))return out;
   const add=(k,list,h)=>{const it=list.filter(x=>m(x)).slice(0,3);if(it.length)out.push({h,items:it.map(v=>({k,v}))})};
   /* card names first: a name hit should outrank a type/ability hit */
   const seen=new Set(),names=[];
@@ -150,6 +192,7 @@ function suggest(q){
   add('type',TYPES,'Type');add('has',HAS,'Has');add('attr',ATTRS,'Attribute');add('ctype',CTYPES,'Card type');
   add('mention',HAS,'Text mentions');
   if(nq.length>=3){const strong=g=>g.items.some(i=>norm(i.v).includes(nq));['Attribute','Type','Has'].forEach(h=>{const i=out.findIndex(g=>g.h===h);if(i>0&&strong(out[i])){const[g]=out.splice(i,1);out.unshift(g)}})}
+  if(cm.some(n=>n.toLowerCase()===cq.toLowerCase())){const i=out.findIndex(g=>g.h==='Color');if(i>0)out.unshift(out.splice(i,1)[0])}
   out.push({h:names.length?'Search the card text':'Search the card text or name',items:names.length?[{k:'text',v:q}]:[{k:'text',v:q},{k:'nameinc',v:q}]});
   return out}
 /* nav */
@@ -168,7 +211,7 @@ function syncHist(){try{const st=history.state,d=st&&st.sky?st.d:0;
 window.addEventListener('popstate',e=>{if(HIGN>0){HIGN--;return}
   const d=e.state&&e.state.sky?e.state.d:1;
   const sh=document.querySelectorAll('.sheetbg');
-  if(sh.length&&d<stack.length){sh[sh.length-1].remove();history.pushState({sky:1,d:stack.length},'');return}
+  if(sh.length&&d<stack.length){dismissSheet(sh[sh.length-1]);history.pushState({sky:1,d:stack.length},'');return}
   if(d<stack.length){let t=null;while(stack.length>Math.max(1,d))t=stack.pop();render();if(t&&t.p&&t.p.snap)restoreSnap(t.p.snap)}
   else if(d>stack.length){try{history.replaceState({sky:1,d:stack.length},'')}catch(_){}}});
 /* tapping a tag on a card opens a new search; keep what you were doing so Back returns to the same place */
